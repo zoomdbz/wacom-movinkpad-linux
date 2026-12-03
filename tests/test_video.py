@@ -136,6 +136,9 @@ class Pipeline(unittest.TestCase):
         self.assertIn("video/x-raw,width=2200,height=1440,pixel-aspect-ratio=1/1", args)
         self.assertIn("add-borders=false", args)   # default fit is fill
         self.assertIn("add-borders=true", pipeline_args("test", (2200, 1440), 12000, "nvcuda", fit="letterbox"))
+        fast = pipeline_args("test", (2200, 1440), 12000, "nvcuda", fps=60)
+        self.assertIn("video/x-raw,framerate=60/1", fast)
+        self.assertIn("gop-size=60", fast)
         portal = pipeline_args("portal", (2200, 1440), 12000, "nvcuda", 7, 42, (2560, 1440))
         self.assertIn("video/x-raw,width=2560,height=1440", portal)   # native size pinned before the scaler
         self.assertLess(portal.index("video/x-raw,width=2560,height=1440"), portal.index("videoscale"))

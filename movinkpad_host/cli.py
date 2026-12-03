@@ -66,6 +66,7 @@ def parse_args(argv):
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
     ap.add_argument("--bitrate", type=bitrate, default=12000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 12000)")
     ap.add_argument("--edge-trim", type=edge_trim, default=0.8, metavar="PERCENT", help="pen only: the picture ends this many percent inside the pen range at each edge (default 0.8, 0 to turn off)")
+    ap.add_argument("--fps", type=int, choices=(15, 20, 30, 60), default=30, help="frames per second sent to the tablet (default 30); 60 is smoother but the tablet decodes in software")
     ap.add_argument("--cursor", choices=("embedded", "hidden"), default="embedded", help="embedded: draw the mouse pointer into the picture (default); hidden: leave it out, the pen tip is the pointer")
     ap.add_argument("--side-buttons", choices=("forward", "off"), default="forward", help="forward: the pen side switches also click on the PC (default); off: they only drive the tablet's own sidebar")
     ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
@@ -110,7 +111,7 @@ async def amain(args, ip, code, source_size, pipewire):
     ports = session.CABLE_PORTS if args.cable_attached else session.WIFI_PORTS
     logging.info("source %dx%d, tablet canvas %dx%d", *source_size, *CANVAS)
     fd, node = pipewire if pipewire else (None, None)
-    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder, CANVAS), fd, node, source_size, args.fit)
+    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder, CANVAS), fd, node, source_size, args.fit, args.fps)
     feed = video.VideoFeed(pipeline, pass_fds=[fd] if fd is not None else [])
     # pen positions follow the picture: identical to the tablet when it is stretched, shifted by the bars when letterboxed
     shape = source_size if args.fit == "letterbox" else CANVAS

@@ -21,8 +21,7 @@ START_CODE = b"\x00\x00\x00\x01"
 SLICE_TYPES = (1, 5)          # non-key and key picture slices
 HEADER_TYPES = (6, 7, 8, 9)   # SEI, SPS, PPS, access unit delimiter
 ENCODER_ORDER = ("nvcuda", "x264", "openh264")   # hardware first, then the better software encoder
-FPS = 30
-KEY_INTERVAL = FPS            # one key picture per second: the tablet has no known way to ask for one
+FPS = 30                      # default; the key interval is one second of frames: the tablet has no known way to ask for a key picture
 MAX_QUEUE = 4                 # pictures waiting for the socket; more than this and we jump to the next key picture
 TEST_SOURCE_SIZE = (1280, 720)
 VBV_KBIT = 4000               # rate buffer cap: keeps one key picture near 500 KB, well under the tablet's 1 MiB
@@ -116,16 +115,16 @@ class PictureSplitter:
 
 # ---- encoder command line ----
 
-def _encoder(name, kbps):
+def _encoder(name, kbps, fps=FPS):
     if name == "nvcuda":
-        return ["nvcudah264enc", "bitrate=%d" % kbps, "gop-size=%d" % KEY_INTERVAL, "b-frames=0", "preset=p1",
+        return ["nvcudah264enc", "bitrate=%d" % kbps, "gop-size=%d" % fps, "b-frames=0", "preset=p1",
                 "tune=ultra-low-latency", "zero-reorder-delay=true", "aud=true", "repeat-sequence-header=true",
                 "max-bitrate=%d" % kbps, "vbv-buffer-size=%d" % min(VBV_KBIT, kbps)]
     if name == "openh264":
-        return ["openh264enc", "bitrate=%d" % (kbps * 1000), "gop-size=%d" % KEY_INTERVAL, "usage-type=screen",
+        return ["openh264enc", "bitrate=%d" % (kbps * 1000), "gop-size=%d" % fps, "usage-type=screen",
                 "rate-control=bitrate", "complexity=low", "enable-frame-skip=false"]
     if name == "x264":   # software fallback; needs gstreamer1.0-plugins-ugly
-        return ["x264enc", "bitrate=%d" % kbps, "key-int-max=%d" % KEY_INTERVAL, "bframes=0", "tune=zerolatency",
+        return ["x264enc", "bitrate=%d" % kbps, "key-int-max=%d" % fps, "bframes=0", "tune=zerolatency",
                 "speed-preset=ultrafast", "byte-stream=true", "aud=true",
                 "vbv-buf-capacity=%d" % max(1, min(1000, VBV_KBIT * 1000 // kbps))]   # in ms of bitrate
     raise VideoError("unknown encoder %r" % name)
@@ -156,12 +155,12 @@ def find_encoder(wanted="auto", size=(640, 480)):
     raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad (openh264enc and the NVIDIA encoder) or gstreamer1.0-plugins-ugly (x264enc)" % ", ".join(names))
 
 
-def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None, source_size=None, fit="fill"):
+def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None, source_size=None, fit="fill", fps=FPS):
     """gst-launch argument list. fit "fill" stretches the source to the canvas; "letterbox" keeps its shape and adds black bars."""
     w, h = canvas
     if source == "test":
         head = ["videotestsrc", "is-live=true", "pattern=smpte", "!",
-                "video/x-raw,width=%d,height=%d,framerate=%d/1" % (*TEST_SOURCE_SIZE, FPS)]
+                "video/x-raw,width=%d,height=%d,framerate=%d/1" % (*TEST_SOURCE_SIZE, fps)]
     elif source == "portal":
         # keepalive-time repeats the last frame: PipeWire sends nothing while the screen is still
         head = ["pipewiresrc", "fd=%d" % pipewire_fd, "path=%d" % pipewire_node, "always-copy=true", "keepalive-time=100"]
@@ -170,10 +169,10 @@ def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node
     else:
         raise VideoError("unknown source %r" % source)
     return (["gst-launch-1.0", "-q"] + head + [
-        "!", "videorate", "!", "video/x-raw,framerate=%d/1" % FPS,
+        "!", "videorate", "!", "video/x-raw,framerate=%d/1" % fps,
         "!", "videoscale", "add-borders=%s" % ("true" if fit == "letterbox" else "false"), "!", "video/x-raw,width=%d,height=%d,pixel-aspect-ratio=1/1" % (w, h),
         "!", "videoconvert", "!", "queue", "max-size-buffers=2", "leaky=downstream", "!"]
-        + _encoder(encoder, kbps) + [
+        + _encoder(encoder, kbps, fps) + [
         "!", "video/x-h264,profile=constrained-baseline",
         "!", "h264parse", "config-interval=-1",
         "!", "video/x-h264,stream-format=byte-stream,alignment=au",

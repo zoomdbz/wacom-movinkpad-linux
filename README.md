@@ -15,7 +15,7 @@ Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been ch
 | Pairing, handshake, keep-alive, video to the tablet | Works against a real tablet over Wi-Fi |
 | Desktop capture through the portal (COSMIC, PipeWire) | Works: the shared screen shows on the tablet |
 | Pen: position, hover, tip | Works on COSMIC after the output mapping below; position is close, small errors remain |
-| Touch (on by default, `--no-touch` to disable) | Works on a real tablet (single finger tested); multi-finger not tested |
+| Touch | Works on a real tablet (single finger tested); multi-finger not tested |
 | H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
 | Pen pressure, tilt, eraser, barrel buttons | Written and unit tested; not checked on a desktop yet |
 | USB cable link | Port pair known; a full cabled session is not tested |
@@ -99,7 +99,7 @@ On COSMIC (needed, see cosmic-comp issue 2687): add one entry per device to `~/.
 ),
 ```
 
-Replace `DP-2` with the output you share. The entry for `MovinkPad Touch` matters unless you start with `--no-touch`. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
+Replace `DP-2` with the output you share. Both entries matter. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
 
 On other desktops: GNOME and KDE map new tablets to a screen in their own settings (GNOME Settings, Wacom Tablet; KDE System Settings, Drawing Tablet). That has not been tested with this host.
 
@@ -111,7 +111,7 @@ These come from the tablet app (Instant Pen Display), not from this host. They w
 
 **Sidebar** (Ctrl, Shift, Alt, Win or Cmd, Disconnect). It slides away 5 seconds after use.
 - **Open it with any of the three pen side buttons.** Tested, works.
-- **A swipe from the left edge does not work**, with finger touch on or with `--no-touch`. Tested both ways. The app's touch layer takes every finger touch and the swipe never reaches the sidebar. The app has a "stylus only" mode that would let it through, but nothing in the app turns it on and the host cannot. Use the pen buttons.
+- **A swipe from the left edge does not work** (tested with the host ignoring fingers too). The app's touch layer takes every finger touch and the swipe never reaches the sidebar. The app has a "stylus only" mode that would let it through, but nothing in the app turns it on and the host cannot. Use the pen buttons.
 - Android Back opens it too, per the app code. Not tested.
 
 **Pen side buttons**
@@ -124,7 +124,6 @@ These come from the tablet app (Instant Pen Display), not from this host. They w
 
 **Finger touch**
 - Up to 10 fingers are forwarded to the PC as a virtual touchscreen. Single taps work. Multi-finger touch and gestures are not tested. What a gesture does is up to your desktop and apps, not this host. The app's own pinch-zoom and pan code is switched off in this build.
-- `--no-touch` makes the host ignore fingers (pen only on the PC). The tablet app still receives them, so it does not unlock the sidebar swipe.
 
 **Tablet power and sleep**
 - Pressing the tablet's own power button, or letting its screen time out, pauses the app and ends the session. Start the host again and enter a new passcode. Keep the tablet awake while you work.

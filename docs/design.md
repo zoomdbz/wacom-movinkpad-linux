@@ -57,6 +57,6 @@ Changes to the draft above, in order of weight:
 - The tablet may ask for START_DISPLAY again after a display change. Not seen; the host answers the first one and ignores later ones.
 - Pairing runs right after the user types the code; the encoder is started just before, and the START_DISPLAY answer waits (up to 5 s) for the first key picture.
 - One frame of latency: a picture is handed out when the next one starts, because a pipe has no frame boundaries. To remove it, switch the encoder side to length-prefixed frames.
-- Touch is on by default (`--no-touch` turns it off). Single-finger touch was confirmed on a real tablet; multi-finger is not tested.
+- Touch is always on. Single-finger touch was confirmed on a real tablet; multi-finger is not tested.
 - Pen tilt A is treated as X and tilt B as Y (inferred). The pen range is assumed to cover the whole tablet screen and is mapped through the letterbox (to check on hardware).
 - Fit: `--fit fill` (default) stretches the source to the canvas; `--fit letterbox` keeps its shape. The first live run showed that without a pinned source size the portal source adopts the canvas size and the compositor stretches it, so the native size is pinned before the scaler. The tablet's pen range was measured on hardware: it spans the whole visible picture (raw 0 to 32767 on both axes).

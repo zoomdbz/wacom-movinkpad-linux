@@ -117,6 +117,7 @@ These come from the tablet app (Instant Pen Display), not from this host. They w
 **Pen side buttons**
 - The three switches arrive as buttons 2, 32 and 64, and each press is surrounded by a brief "pen out of range" report. The host ignores that flicker (0.12 s grace), so the cursor does not vanish.
 - By default they also act as pen buttons on the PC (stylus buttons 1 to 3), so a press can open the sidebar and also click on your screen. Use `--side-buttons off` if you only want the sidebar.
+- **The top button does nothing on the PC with libinput older than 1.26** (Pop!_OS 24.04 ships 1.25.0). The host sends it correctly as stylus button 3 (`BTN_STYLUS3`), but libinput 1.25 only passes the first two pen buttons on, so the desktop and apps (Krita included) never see it. Tested on Pop!_OS 24.04 with `xev`: the bottom and middle buttons arrive as X buttons 2 and 3; the top button arrives as nothing. A real three-button Wacom pen loses its top button the same way on this libinput. libinput 1.26 and newer pass it on (Ubuntu 26.04 ships 1.31.1), and XWayland 24.1 maps it to X button 8 (read in its source; not tested end to end). The fix is a newer OS, not a host change.
 
 **Keyboard**
 - The tablet has **no on-screen keyboard** in this mode. Use an on-screen keyboard on the PC and tap it with pen or finger. Not tested on COSMIC.

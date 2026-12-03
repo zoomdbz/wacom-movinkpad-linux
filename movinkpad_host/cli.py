@@ -66,6 +66,7 @@ def parse_args(argv):
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
     ap.add_argument("--bitrate", type=bitrate, default=12000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 12000)")
     ap.add_argument("--edge-trim", type=edge_trim, default=0.8, metavar="PERCENT", help="pen only: the picture ends this many percent inside the pen range at each edge (default 0.8, 0 to turn off)")
+    ap.add_argument("--cursor", choices=("embedded", "hidden"), default="embedded", help="embedded: draw the mouse pointer into the picture (default); hidden: leave it out, the pen tip is the pointer")
     ap.add_argument("--side-buttons", choices=("forward", "off"), default="forward", help="forward: the pen side switches also click on the PC (default); off: they only drive the tablet's own sidebar")
     ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -144,7 +145,7 @@ def main(argv=None):
         else:
             from . import portal   # imported late: PyGObject is needed only for this source
             print("Choose the screen to share in the dialog that opens.", file=sys.stderr)
-            cast = portal.open_screencast()
+            cast = portal.open_screencast(cursor=args.cursor)
             pipewire, source_size = (cast.fd, cast.node), source_size or cast.size
             if source_size is None:
                 sys.exit("The portal did not report the screen size. Pass --source-size WxH.")

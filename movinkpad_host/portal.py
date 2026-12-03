@@ -31,7 +31,8 @@ class ScreenCast:
             self.fd = None
 
 
-def open_screencast(timeout=120.0):
+def open_screencast(timeout=120.0, cursor="embedded"):
+    """cursor: "embedded" draws the pointer into the video; "hidden" leaves it out (the pen tip is the pointer)."""
     try:
         import gi
         gi.require_version("Gio", "2.0")
@@ -73,7 +74,8 @@ def open_screencast(timeout=120.0):
     v = GLib.Variant
     modes = conn.call_sync(dest, path, "org.freedesktop.DBus.Properties", "Get", v("(ss)", (iface, "AvailableCursorModes")),
                            GLib.VariantType("(v)"), 0, -1, None).unpack()[0]
-    cursor_mode = next((m for m in (2, 1, 4) if modes & m), None)   # embedded, else hidden, else metadata: only what is advertised
+    order = (2, 1, 4) if cursor == "embedded" else (1, 2, 4)   # preferred first; only what the portal advertises
+    cursor_mode = next((m for m in order if modes & m), None)
     if cursor_mode is None:
         raise PortalError("the portal offers no cursor mode")
     created = request("CreateSession", lambda t: v("(a{sv})", ({"handle_token": v("s", t), "session_handle_token": v("s", "mh" + secrets.token_hex(6))},)))

@@ -1,0 +1,3 @@
+tools/vid/
+__pycache__/
+*.log

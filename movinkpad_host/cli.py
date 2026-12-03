@@ -53,6 +53,7 @@ def parse_args(argv):
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
     ap.add_argument("--bitrate", type=bitrate, default=12000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 12000)")
     ap.add_argument("--edge-trim", type=float, default=0.8, metavar="PERCENT", help="pen only: the picture ends this many percent inside the pen range at each edge (default 0.8, 0 to turn off)")
+    ap.add_argument("--side-buttons", choices=("forward", "off"), default="forward", help="forward: the pen side switches also click on the PC (default); off: they only drive the tablet's own sidebar")
     ap.add_argument("--no-touch", dest="touch", action="store_false", help="do not create the virtual touchscreen (touch is on by default)")
     ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -82,9 +83,9 @@ def ask_code():
     return int(text)
 
 
-def open_devices(pen_mapper, touch_mapper):
+def open_devices(pen_mapper, touch_mapper, side_buttons):
     try:
-        return Devices(pen_mapper, touch_mapper)
+        return Devices(pen_mapper, touch_mapper, side_buttons == "forward")
     except PermissionError:
         raise session.SessionError("no access to /dev/uinput. See 'Permissions' in the README (a udev rule for your user).")
     except FileNotFoundError:
@@ -100,7 +101,7 @@ async def amain(args, ip, code, source_size, pipewire):
     feed = video.VideoFeed(pipeline, pass_fds=[fd] if fd is not None else [])
     # pen positions follow the picture: identical to the tablet when it is stretched, shifted by the bars when letterboxed
     shape = source_size if args.fit == "letterbox" else CANVAS
-    devices = open_devices(Mapper(shape, CANVAS, trim=args.edge_trim / 100), Mapper(shape, CANVAS) if args.touch else None)
+    devices = open_devices(Mapper(shape, CANVAS, trim=args.edge_trim / 100), Mapper(shape, CANVAS) if args.touch else None, args.side_buttons)
     try:
         await feed.start()   # the encoder warms up while we pair
         await session.Session(ip, feed, ports=ports, code=code, canvas=CANVAS,

@@ -105,6 +105,18 @@ On other desktops: GNOME and KDE map new tablets to a screen in their own settin
 
 The tablet screen is 2200 x 1440 (3:2). If the shared screen has another shape (a 16:9 monitor, say), `--fit fill` (the default) stretches it edge to edge, so shapes look about 14% narrower; pen and touch map one to one. `--fit letterbox` keeps the shape and adds black bars; pen positions are then mapped through the bars. An extended display at the tablet's own size needs no fitting.
 
+## The tablet's own controls
+
+These come from the tablet app (Instant Pen Display), not from this host. What we found on one MovinkPad 11:
+
+- **Sidebar** (left edge: Ctrl, Shift, Alt, Win or Cmd, and Disconnect). It slides away 5 seconds after you last use it. **Press any of the three pen side buttons to bring it back.** A swipe from the left edge did not work in our tests.
+- **Disconnect** ends the session. The host exits cleanly when the tablet closes the link.
+- **No on-screen keyboard** exists in this mode. Use an on-screen keyboard on the PC (it appears on the shared screen, and you tap it with the pen or finger). Not tested with a specific keyboard app yet.
+- **Ctrl, Shift and Alt buttons**: the tablet sends these to the PC as keyboard events. The host does not handle them yet.
+- **Pen side buttons** also reach the PC as pen buttons (right-click and others), so pressing one can both open the sidebar and click on your screen. Start with `--side-buttons off` if you want them to drive only the sidebar.
+- **Wi-Fi**: works over your home network, so you can use the tablet around the house. Both devices must be on the same network. Keep the Wi-Fi signal strong for steady video.
+- **Rotation**: the host sends a fixed 2200 x 1440 landscape picture. Lock the tablet to landscape.
+
 ## Troubleshooting
 
 | Message | Cause |

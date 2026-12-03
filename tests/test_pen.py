@@ -1,3 +1,4 @@
+import asyncio
 import os
 import struct
 import unittest
@@ -8,8 +9,8 @@ from movinkpad_host.protocol import Contact, Stylus
 CANVAS = (2200, 1440)
 
 
-def hover(x=16384, y=16384):
-    return Stylus(state=2, flags=pen.IN_RANGE, x=x, y=y, pressure=0, tilt_a=5200, tilt_b=-3500, rotation=0, distance=0)
+def hover(x=16384, y=16384, flags=pen.IN_RANGE):
+    return Stylus(state=2, flags=flags, x=x, y=y, pressure=0, tilt_a=5200, tilt_b=-3500, rotation=0, distance=0)
 
 
 def down(**kw):
@@ -30,6 +31,50 @@ class Letterbox(unittest.TestCase):
     def test_same_aspect_is_identity(self):
         m = pen.Mapper(CANVAS, CANVAS)
         self.assertEqual(m(12345, 23456), (12345, 23456))
+
+
+class FakeDevice:
+    def __init__(self, name, keys, axes):
+        self.events = []
+
+    def emit(self, events):
+        self.events += events
+
+    def close(self):
+        pass
+
+
+class Debounce(unittest.IsolatedAsyncioTestCase):
+    def make(self, side_buttons=True):
+        made = []
+        def factory(*a):
+            made.append(FakeDevice(*a))
+            return made[-1]
+        return pen.Devices(pen.Mapper(CANVAS, CANVAS), None, side_buttons, factory), made[0]
+
+    async def test_flags_zero_flicker_around_a_button_does_not_drop_the_tool(self):
+        dev, fake = self.make()
+        dev.stylus(hover())
+        dev.stylus(hover(flags=0))                      # the tablet's flicker
+        dev.stylus(hover(flags=pen.IN_RANGE | pen.BUTTON_3))
+        await asyncio.sleep(pen.PROXIMITY_GRACE * 2)
+        self.assertNotIn((pen.EV_KEY, pen.BTN_TOOL_PEN, 0), fake.events)
+        self.assertIn((pen.EV_KEY, pen.BTN_STYLUS2, 1), fake.events)
+
+    async def test_flags_zero_that_lasts_releases_the_tool(self):
+        dev, fake = self.make()
+        dev.stylus(hover())
+        dev.stylus(hover(flags=0))
+        await asyncio.sleep(pen.PROXIMITY_GRACE * 2)
+        self.assertIn((pen.EV_KEY, pen.BTN_TOOL_PEN, 0), fake.events)
+
+    async def test_third_side_button_and_the_off_switch(self):
+        dev, fake = self.make()
+        dev.stylus(hover(flags=pen.IN_RANGE | pen.BUTTON_4))
+        self.assertIn((pen.EV_KEY, pen.BTN_STYLUS3, 1), fake.events)
+        dev, fake = self.make(side_buttons=False)
+        dev.stylus(hover(flags=pen.IN_RANGE | pen.BUTTON_4 | pen.BARREL))
+        self.assertEqual([e for e in fake.events if e[1] in (pen.BTN_STYLUS, pen.BTN_STYLUS2, pen.BTN_STYLUS3)], [])
 
 
 class Trim(unittest.TestCase):

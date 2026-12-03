@@ -4,6 +4,7 @@ PenState and TouchState are pure: tablet event in, list of (type, code, value) o
 UInputDevice is the only part that touches /dev/uinput.
 """
 
+import asyncio
 import fcntl
 import logging
 import os
@@ -18,7 +19,7 @@ EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
 SYN_REPORT = 0
 ABS_X, ABS_Y, ABS_PRESSURE, ABS_TILT_X, ABS_TILT_Y = 0x00, 0x01, 0x18, 0x1A, 0x1B
 ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
-BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2 = 0x140, 0x141, 0x14A, 0x14B, 0x14C
+BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2, BTN_STYLUS3 = 0x140, 0x141, 0x14A, 0x14B, 0x14C, 0x149
 INPUT_PROP_DIRECT = 0x01
 BUS_VIRTUAL = 0x06
 
@@ -37,7 +38,9 @@ TILT_RES = 5730        # units per radian (57.2958 x 100): libinput reads nonzer
 MAX_CONTACTS = 10
 
 # stylus flags and states, from docs/protocol.md section 8
-TIP, BARREL, ERASER, INVERT, IN_RANGE, BUTTON_3 = 1, 2, 4, 8, 16, 32
+TIP, BARREL, ERASER, INVERT, IN_RANGE, BUTTON_3, BUTTON_4 = 1, 2, 4, 8, 16, 32, 64   # the three side switches are 2, 32 and 64 (seen on a real pen)
+SIDE_BUTTONS = BARREL | BUTTON_3 | BUTTON_4
+PROXIMITY_GRACE = 0.12   # seconds: the tablet reports flags 0 for a moment around every side-button press
 ENDED, CANCELLED = 4, 5
 
 
@@ -72,10 +75,11 @@ def _clamp(value, low, high):
 class PenState:
     """Remembers which tool and buttons are down so only changes are reported as key events."""
 
-    def __init__(self, mapper):
+    def __init__(self, mapper, side_buttons=True):
         self._map = mapper
+        self._side_buttons = side_buttons
         self._tool = 0
-        self._keys = {BTN_TOUCH: 0, BTN_STYLUS: 0, BTN_STYLUS2: 0}
+        self._keys = {BTN_TOUCH: 0, BTN_STYLUS: 0, BTN_STYLUS2: 0, BTN_STYLUS3: 0}
 
     def update(self, s: Stylus):
         if s.state in (ENDED, CANCELLED) or not s.flags & (IN_RANGE | TIP):
@@ -93,8 +97,10 @@ class PenState:
                    (EV_ABS, ABS_PRESSURE, _clamp(s.pressure, 0, PRESSURE_MAX) if touching else 0),
                    (EV_ABS, ABS_TILT_X, _clamp(s.tilt_a, -TILT_MAX, TILT_MAX)),   # centidegrees on the wire
                    (EV_ABS, ABS_TILT_Y, _clamp(s.tilt_b, -TILT_MAX, TILT_MAX))]   # which tilt is X is inferred
-        events += self._set_keys({BTN_TOUCH: touching, BTN_STYLUS: int(bool(s.flags & BARREL)),
-                                  BTN_STYLUS2: int(bool(s.flags & BUTTON_3))})
+        keep = self._side_buttons
+        events += self._set_keys({BTN_TOUCH: touching, BTN_STYLUS: int(keep and bool(s.flags & BARREL)),
+                                  BTN_STYLUS2: int(keep and bool(s.flags & BUTTON_3)),
+                                  BTN_STYLUS3: int(keep and bool(s.flags & BUTTON_4))})
         return events
 
     def release(self):
@@ -189,19 +195,20 @@ class UInputDevice:
 class Devices:
     """The virtual pen, and optionally the virtual touchscreen, plus the state machines that feed them."""
 
-    def __init__(self, pen_mapper, touch_mapper=None):
-        """touch_mapper None means no virtual touchscreen."""
+    def __init__(self, pen_mapper, touch_mapper=None, side_buttons=True, factory=UInputDevice):
+        """touch_mapper None means no virtual touchscreen. factory makes a device; tests pass a fake."""
         self._pen = self._touch = None
         self._was_down = False
         self._last_flags = None
+        self._release_handle = None
         try:
-            self._pen_state = PenState(pen_mapper)
-            self._pen = UInputDevice("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2],
+            self._pen_state = PenState(pen_mapper, side_buttons)
+            self._pen = factory("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2, BTN_STYLUS3],
                                      [(ABS_X, 0, OUT_MAX, 100), (ABS_Y, 0, OUT_MAX, 100), (ABS_PRESSURE, 0, PRESSURE_MAX, 0),
                                       (ABS_TILT_X, -TILT_MAX, TILT_MAX, TILT_RES), (ABS_TILT_Y, -TILT_MAX, TILT_MAX, TILT_RES)])
             if touch_mapper:
                 self._touch_state = TouchState(touch_mapper)
-                self._touch = UInputDevice("MovinkPad Touch", [BTN_TOUCH],
+                self._touch = factory("MovinkPad Touch", [BTN_TOUCH],
                                            [(ABS_MT_SLOT, 0, MAX_CONTACTS - 1, 0), (ABS_MT_TRACKING_ID, 0, 65535, 0),
                                             (ABS_MT_POSITION_X, 0, OUT_MAX, 100), (ABS_MT_POSITION_Y, 0, OUT_MAX, 100)])
         except BaseException:
@@ -216,13 +223,37 @@ class Devices:
         if down and not self._was_down:   # for calibration: tap the corners and read the raw numbers
             log.debug("pen down at raw %d,%d -> screen %s", s.x, s.y, self._pen_state._map(s.x, s.y))
         self._was_down = down
+        if not s.flags & (IN_RANGE | TIP) and s.state not in (ENDED, CANCELLED):
+            self._release_soon()   # flags 0 can be a flicker; only a lasting one means the pen left
+            return
+        self._cancel_release()
         self._pen.emit(self._pen_state.update(s))
+
+    def _release_soon(self):
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:   # no event loop (plain callers): release at once
+            self._pen.emit(self._pen_state.release())
+            return
+        if self._release_handle is None:
+            self._release_handle = loop.call_later(PROXIMITY_GRACE, self._release_now)
+
+    def _release_now(self):
+        self._release_handle = None
+        if self._pen:
+            self._pen.emit(self._pen_state.release())
+
+    def _cancel_release(self):
+        if self._release_handle:
+            self._release_handle.cancel()
+            self._release_handle = None
 
     def contacts(self, contacts):
         if self._touch:   # touch events are ignored unless the user asked for the touch device
             self._touch.emit(self._touch_state.update(contacts))
 
     def release_all(self):
+        self._cancel_release()
         self._pen.emit(self._pen_state.release())
         if self._touch:
             self._touch.emit(self._touch_state.release())

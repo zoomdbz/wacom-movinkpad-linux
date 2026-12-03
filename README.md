@@ -100,7 +100,7 @@ Replace `DP-2` with the output you share. The entry for `MovinkPad Touch` matter
 
 On other desktops: GNOME and KDE map new tablets to a screen in their own settings (GNOME Settings, Wacom Tablet; KDE System Settings, Drawing Tablet). That has not been tested with this host.
 
-If the shared screen has a different shape than the tablet (2200 x 1440), the picture is letterboxed, never stretched, and pen positions are mapped through the same bars.
+The tablet screen is 2200 x 1440 (3:2). If the shared screen has another shape (a 16:9 monitor, say), `--fit fill` (the default) stretches it edge to edge, so shapes look about 14% narrower; pen and touch map one to one. `--fit letterbox` keeps the shape and adds black bars; pen positions are then mapped through the bars. An extended display at the tablet's own size needs no fitting.
 
 ## Troubleshooting
 

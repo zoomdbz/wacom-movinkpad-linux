@@ -49,6 +49,7 @@ def parse_args(argv):
     ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
     ap.add_argument("--source", choices=("portal", "test"), default="portal", help="screen to send: your desktop through the portal, or a test pattern")
     ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")
+    ap.add_argument("--fit", choices=("fill", "letterbox"), default="fill", help="fill: stretch the screen to the tablet edge to edge (default); letterbox: keep its shape, add black bars")
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
     ap.add_argument("--bitrate", type=bitrate, default=12000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 12000)")
     ap.add_argument("--touch", action="store_true", help="also create a virtual touchscreen (experimental: touch was never seen on the wire)")
@@ -92,10 +93,12 @@ def open_devices(mapper, touch):
 async def amain(args, ip, code, source_size, pipewire):
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     ports = session.CABLE_PORTS if args.cable_attached else session.WIFI_PORTS
+    logging.info("source %dx%d, tablet canvas %dx%d", *source_size, *CANVAS)
     fd, node = pipewire if pipewire else (None, None)
-    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder), fd, node)
+    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder), fd, node, source_size, args.fit)
     feed = video.VideoFeed(pipeline, pass_fds=[fd] if fd is not None else [])
-    devices = open_devices(Mapper(source_size, CANVAS), args.touch)
+    # pen positions follow the picture: identical to the tablet when it is stretched, shifted by the bars when letterboxed
+    devices = open_devices(Mapper(source_size if args.fit == "letterbox" else CANVAS, CANVAS), args.touch)
     try:
         await feed.start()   # the encoder warms up while we pair
         await session.Session(ip, feed, ports=ports, code=code, canvas=CANVAS,

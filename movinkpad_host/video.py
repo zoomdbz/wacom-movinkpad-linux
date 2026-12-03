@@ -137,8 +137,8 @@ def find_encoder(wanted="auto"):
     raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad (openh264enc and the NVIDIA encoder) or gstreamer1.0-plugins-ugly (x264enc)" % ", ".join(names))
 
 
-def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None):
-    """gst-launch argument list. The picture is scaled to fit the canvas and never stretched."""
+def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None, source_size=None, fit="fill"):
+    """gst-launch argument list. fit "fill" stretches the source to the canvas; "letterbox" keeps its shape and adds black bars."""
     w, h = canvas
     if source == "test":
         head = ["videotestsrc", "is-live=true", "pattern=smpte", "!",
@@ -146,11 +146,13 @@ def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node
     elif source == "portal":
         # keepalive-time repeats the last frame: PipeWire sends nothing while the screen is still
         head = ["pipewiresrc", "fd=%d" % pipewire_fd, "path=%d" % pipewire_node, "always-copy=true", "keepalive-time=100"]
+        if source_size:   # pin the native size, else the source may adopt the canvas size and the compositor scales it for us
+            head += ["!", "video/x-raw,width=%d,height=%d" % source_size]
     else:
         raise VideoError("unknown source %r" % source)
     return (["gst-launch-1.0", "-q"] + head + [
         "!", "videorate", "!", "video/x-raw,framerate=%d/1" % FPS,
-        "!", "videoscale", "add-borders=true", "!", "video/x-raw,width=%d,height=%d,pixel-aspect-ratio=1/1" % (w, h),
+        "!", "videoscale", "add-borders=%s" % ("true" if fit == "letterbox" else "false"), "!", "video/x-raw,width=%d,height=%d,pixel-aspect-ratio=1/1" % (w, h),
         "!", "videoconvert", "!", "queue", "max-size-buffers=2", "leaky=downstream", "!"]
         + _encoder(encoder, kbps) + [
         "!", "video/x-h264,profile=constrained-baseline",

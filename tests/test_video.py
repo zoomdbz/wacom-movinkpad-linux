@@ -111,7 +111,11 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(args[0], "gst-launch-1.0")
         self.assertEqual(args[-2:], ["fdsink", "fd=1"])
         self.assertIn("video/x-raw,width=2200,height=1440,pixel-aspect-ratio=1/1", args)
-        self.assertIn("add-borders=true", args)
+        self.assertIn("add-borders=false", args)   # default fit is fill
+        self.assertIn("add-borders=true", pipeline_args("test", (2200, 1440), 12000, "nvcuda", fit="letterbox"))
+        portal = pipeline_args("portal", (2200, 1440), 12000, "nvcuda", 7, 42, (2560, 1440))
+        self.assertIn("video/x-raw,width=2560,height=1440", portal)   # native size pinned before the scaler
+        self.assertLess(portal.index("video/x-raw,width=2560,height=1440"), portal.index("videoscale"))
 
 
 def _nals(data):

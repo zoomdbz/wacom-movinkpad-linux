@@ -163,13 +163,14 @@ def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node
                 "video/x-raw,width=%d,height=%d,framerate=%d/1" % (*TEST_SOURCE_SIZE, fps)]
     elif source == "portal":
         # keepalive-time repeats the last frame: PipeWire sends nothing while the screen is still
-        head = ["pipewiresrc", "fd=%d" % pipewire_fd, "path=%d" % pipewire_node, "always-copy=true", "keepalive-time=100"]
+        # do-timestamp (with videorate skip-to-first) stopped a measured 285 pictures/s flood that crashed the tablet over USB
+        head = ["pipewiresrc", "fd=%d" % pipewire_fd, "path=%d" % pipewire_node, "always-copy=true", "keepalive-time=100", "do-timestamp=true"]
         if source_size:   # pin the native size, else the source may adopt the canvas size and the compositor scales it for us
             head += ["!", "video/x-raw,width=%d,height=%d" % source_size]
     else:
         raise VideoError("unknown source %r" % source)
     return (["gst-launch-1.0", "-q"] + head + [
-        "!", "videorate", "!", "video/x-raw,framerate=%d/1" % fps,
+        "!", "videorate", "skip-to-first=true", "!", "video/x-raw,framerate=%d/1" % fps,
         "!", "videoscale", "add-borders=%s" % ("true" if fit == "letterbox" else "false"), "!", "video/x-raw,width=%d,height=%d,pixel-aspect-ratio=1/1" % (w, h),
         "!", "videoconvert", "!", "queue", "max-size-buffers=2", "leaky=downstream", "!"]
         + _encoder(encoder, kbps, fps) + [

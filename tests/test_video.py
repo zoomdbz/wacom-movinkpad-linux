@@ -140,6 +140,8 @@ class Pipeline(unittest.TestCase):
         self.assertIn("video/x-raw,framerate=60/1", fast)
         self.assertIn("gop-size=60", fast)
         portal = pipeline_args("portal", (2200, 1440), 12000, "nvcuda", 7, 42, (2560, 1440))
+        self.assertIn("do-timestamp=true", portal)
+        self.assertIn("skip-to-first=true", portal)
         self.assertIn("video/x-raw,width=2560,height=1440", portal)   # native size pinned before the scaler
         self.assertLess(portal.index("video/x-raw,width=2560,height=1440"), portal.index("videoscale"))
 

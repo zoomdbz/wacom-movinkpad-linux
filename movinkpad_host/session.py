@@ -65,6 +65,8 @@ class Session:
         self.idle_timeout, self.handshake_timeout = idle_timeout, handshake_timeout
         self.display_timeout, self.keepalive_interval = display_timeout, keepalive_interval
         self._seq = 0
+        self._saw_pen = False
+        self._saw_touch = False
         self._tasks = set()
         self._result = None
         self._control = self._data = None   # (reader, writer)
@@ -117,8 +119,10 @@ class Session:
 
     def _task_done(self, task):
         # no task returns normally while the session lives, so only a failure ends it
-        if not task.cancelled() and task.exception() and not self._result.done():
-            self._result.set_exception(task.exception())
+        if task.cancelled() or not task.exception() or self._result.done():
+            return
+        exc = task.exception()
+        self._result.set_exception(Disconnected("the tablet closed the link") if isinstance(exc, ConnectionError) else exc)
 
     async def _read(self, reader, timeout):
         head = p.unpack_header(await asyncio.wait_for(reader.readexactly(p.HEADER_SIZE), timeout))
@@ -128,7 +132,13 @@ class Session:
     async def _send_control(self, msg_id, kind, seq, payload=b""):
         async with self._control_lock:
             self._control[1].write(p.pack(msg_id, kind, seq, payload))
-            await self._control[1].drain()
+            await self._drain(self._control[1])
+
+    async def _drain(self, writer):
+        try:   # a tablet that keeps the socket open but stops reading must not hang the session
+            await asyncio.wait_for(writer.drain(), self.idle_timeout)
+        except asyncio.TimeoutError:
+            raise SessionError("the tablet stopped reading for %d seconds" % self.idle_timeout)
 
     def _next_seq(self):
         self._seq += 1
@@ -152,7 +162,7 @@ class Session:
         while True:
             try:
                 header, payload = await self._read(reader, self.idle_timeout)
-            except asyncio.IncompleteReadError:
+            except (asyncio.IncompleteReadError, ConnectionError):
                 raise Disconnected("the tablet closed the link")
             except asyncio.TimeoutError:
                 raise SessionError("the tablet went silent for %d seconds" % self.idle_timeout)
@@ -221,7 +231,7 @@ class Session:
         while True:
             picture = await self.feed.next()
             writer.write(p.pack(p.Msg.SCREEN_EVENT, p.Kind.DATA, frame & 0xFFFFFFFF, p.screen_event_payload(picture.data)))
-            await writer.drain()
+            await self._drain(writer)
             frame += 1
 
     # ---- data socket: pen and touch ----
@@ -231,13 +241,19 @@ class Session:
         while True:
             try:
                 header, payload = await self._read(reader, None)
-            except asyncio.IncompleteReadError:
+            except (asyncio.IncompleteReadError, ConnectionError):
                 raise Disconnected("the tablet closed the data link")
             if header.msg_id == p.Msg.STYLUS_EVENT:
                 event = p.parse_stylus(payload)
+                if not self._saw_pen:
+                    self._saw_pen = True
+                    log.info("first pen event received")
                 if self.on_stylus:
                     self.on_stylus(event)
             elif header.msg_id == p.Msg.TOUCH_EVENT:
                 contacts = p.parse_touch(payload)
+                if not self._saw_touch:
+                    self._saw_touch = True
+                    log.info("first touch event received")
                 if self.on_touch:
                     self.on_touch(contacts)

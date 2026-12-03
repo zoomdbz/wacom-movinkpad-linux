@@ -3,7 +3,7 @@ import os
 import shutil
 import unittest
 
-from movinkpad_host.video import PictureSplitter, VideoError, VideoFeed, find_encoder, pipeline_args
+from movinkpad_host.video import ENCODER_ORDER, PictureSplitter, VideoError, VideoFeed, find_encoder, pipeline_args
 
 SC4, SC3 = b"\x00\x00\x00\x01", b"\x00\x00\x01"
 
@@ -68,17 +68,30 @@ class RealStream(unittest.TestCase):
         self.assertTrue(all(p.data.startswith(SC4) and b"\x00\x00\x00\x01\x09" not in p.data for p in pics))
 
 
+def _encoders():
+    found = []
+    for name in ENCODER_ORDER:
+        try:
+            if shutil.which("gst-launch-1.0"):
+                found.append(find_encoder(name))
+        except VideoError:
+            pass
+    return found
+
+
 def _encoder_or_none():
-    try:
-        return find_encoder() if shutil.which("gst-launch-1.0") else None
-    except VideoError:
-        return None
+    return (_encoders() or [None])[0]
 
 
-@unittest.skipUnless(_encoder_or_none(), "needs gst-launch-1.0 and an H.264 encoder")
+@unittest.skipUnless(_encoders(), "needs gst-launch-1.0 and an H.264 encoder")
 class LiveEncoder(unittest.IsolatedAsyncioTestCase):
-    async def test_test_pattern_gives_setup_then_key_pictures(self):
-        feed = VideoFeed(pipeline_args("test", (2200, 1440), 4000, _encoder_or_none()))
+    async def test_every_installed_encoder_gives_setup_then_key_pictures(self):
+        for name in _encoders():
+            with self.subTest(encoder=name):
+                await self._check(name)
+
+    async def _check(self, name):
+        feed = VideoFeed(pipeline_args("test", (2200, 1440), 4000, name))
         await feed.start()
         try:
             setup = await feed.wait_setup(10)

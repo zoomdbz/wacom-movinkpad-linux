@@ -13,7 +13,7 @@ Version 0.1. What has been checked, and how:
 | Part | State |
 |---|---|
 | Pairing, handshake, keep-alive, video to the tablet, pen events from the tablet | Works against a real tablet over Wi-Fi (prototype), and against a fake tablet in the test suite (this host) |
-| H.264 encoding (`nvcudah264enc`, `openh264enc`) and picture splitting | Tested with real encoder output |
+| H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) and picture splitting | Tested with real encoder output from all three |
 | Virtual pen device (`/dev/uinput`) | Device is created and the kernel accepts events; cursor movement on a desktop is not yet confirmed |
 | Desktop capture through the portal | Written; first live run pending |
 | Touch | Written, off by default: touch events were never seen on a real tablet |
@@ -25,7 +25,7 @@ The wire protocol is in [docs/protocol.md](docs/protocol.md), the design in [doc
 ## Requirements
 
 - Linux with Python 3.11 or newer (standard library only)
-- GStreamer 1.x command line tools with an H.264 encoder: `gst-launch-1.0` plus `nvcudah264enc` (NVIDIA) or `openh264enc` (`gstreamer1.0-plugins-bad`), and `gstreamer1.0-pipewire` for the screen source
+- GStreamer 1.x command line tools with an H.264 encoder: `gst-launch-1.0` plus `nvcudah264enc` (NVIDIA), `x264enc` (`gstreamer1.0-plugins-ugly`) or `openh264enc` (`gstreamer1.0-plugins-bad`), and `gstreamer1.0-pipewire` for the screen source
 - PyGObject for the screen-share dialog: `sudo apt install python3-gi`
 - A Wayland desktop with `xdg-desktop-portal` and a ScreenCast backend (COSMIC, GNOME, KDE), and PipeWire
 - Write access to `/dev/uinput` for your user (see Permissions)
@@ -79,18 +79,26 @@ If `/dev/uinput` does not exist: `sudo modprobe uinput`.
 
 `movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
 
-### Map the pen to your screen
+### Map the pen and touch to your screen
 
-The pen device covers a whole output. Some compositors drop tablet input until the device is mapped to one. On COSMIC, add entries to `~/.config/cosmic/com.system76.CosmicComp/v1/input_devices` (merge them into the file, keep existing entries) with the output name from `cosmic-randr list`:
+Each virtual device covers a whole output. Some compositors drop tablet input until the device is mapped to one. Without the mapping the host runs, the tablet shows your screen, and the cursor does not move.
+
+On COSMIC (needed, see cosmic-comp issue 2687): add one entry per device to `~/.config/cosmic/com.system76.CosmicComp/v1/input_devices`. Back the file up first and merge into it; keep any entries already there. Get the output name from `cosmic-randr list`.
 
 ```
 "MovinkPad Pen": (
     state: Enabled,
     map_to_output: Some("DP-2"),
 ),
+"MovinkPad Touch": (
+    state: Enabled,
+    map_to_output: Some("DP-2"),
+),
 ```
 
-Replace `DP-2` with your output. The device exists only while a session runs, so start the host first.
+Replace `DP-2` with the output you share. The entry for `MovinkPad Touch` matters only with `--touch`. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
+
+On other desktops: GNOME and KDE map new tablets to a screen in their own settings (GNOME Settings, Wacom Tablet; KDE System Settings, Drawing Tablet). That has not been tested with this host.
 
 If the shared screen has a different shape than the tablet (2200 x 1440), the picture is letterboxed, never stretched, and pen positions are mapped through the same bars.
 

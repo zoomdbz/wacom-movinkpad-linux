@@ -31,15 +31,15 @@ class FakeFeed:
 
 
 async def read_msg(reader):
-    head = p.unpack_header(await reader.readexactly(20))
+    head = p.unpack_header(await reader.readexactly(20), max_payload=p.MAX_VIDEO_PAYLOAD)
     return head, await reader.readexactly(head.length)
 
 
 class FakeTablet:
     """Pairing, control and data servers on free localhost ports. Records what the host sent."""
 
-    def __init__(self, passcode=123456, ask_unknown=False, close_at_end=True):
-        self.passcode, self.ask_unknown, self.close_at_end = passcode, ask_unknown, close_at_end
+    def __init__(self, passcode=123456, ask_unknown=False, reset_at_end=False, oversize_video=False):
+        self.passcode, self.ask_unknown, self.reset_at_end, self.oversize_video = passcode, ask_unknown, reset_at_end, oversize_video
         self.replies, self.keepalives, self.frames = {}, 0, 0
         self.env_len = self.setup_reply = None
         self.stylus_sent = False
@@ -66,6 +66,8 @@ class FakeTablet:
 
     async def _data(self, reader, writer):
         self.data_writer = writer
+        if self.oversize_video:   # a hostile tablet announces a 1 MiB video message to the host
+            writer.write(p.HEADER.pack(p.MAGIC, p.Msg.SCREEN_EVENT, p.Kind.DATA, 1, 1 << 20, 0))
         self._data_ready.set()
         try:
             while True:
@@ -76,6 +78,12 @@ class FakeTablet:
             pass
 
     async def _control(self, reader, writer):
+        try:
+            await self._control_body(reader, writer)
+        except (asyncio.IncompleteReadError, ConnectionError, asyncio.TimeoutError):
+            pass   # the host left first, which several tests want
+
+    async def _control_body(self, reader, writer):
         def send(msg_id, kind, seq, payload=b""):
             writer.write(p.pack(msg_id, kind, seq, payload))
         send(p.Msg.CONNECT_PORT, p.Kind.REQUEST, 1, struct.pack("<III", 0x0100007F, 0, self.ports[1]))
@@ -110,7 +118,9 @@ class FakeTablet:
                     self.stylus_sent = True
         except (asyncio.IncompleteReadError, ConnectionError):
             return
-        if self.close_at_end:
+        if self.reset_at_end:
+            writer.transport.abort()   # sends a TCP reset, not a clean close
+        else:
             writer.close()
 
 
@@ -174,6 +184,24 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await tablet.start()
         try:
             with self.assertRaisesRegex(p.ProtocolError, "unknown request id 77"):
+                await asyncio.wait_for(make_session(tablet, FakeFeed(), []).run(), 10)
+        finally:
+            await tablet.stop()
+
+    async def test_tablet_reset_is_a_disconnect_not_an_error(self):
+        tablet = FakeTablet(reset_at_end=True)
+        await tablet.start()
+        try:
+            with self.assertRaises(s.Disconnected):
+                await asyncio.wait_for(make_session(tablet, FakeFeed(), []).run(), 10)
+        finally:
+            await tablet.stop()
+
+    async def test_inbound_video_message_is_refused(self):
+        tablet = FakeTablet(oversize_video=True)
+        await tablet.start()
+        try:
+            with self.assertRaisesRegex(p.ProtocolError, "over cap"):
                 await asyncio.wait_for(make_session(tablet, FakeFeed(), []).run(), 10)
         finally:
             await tablet.stop()

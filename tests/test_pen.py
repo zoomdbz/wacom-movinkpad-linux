@@ -1,3 +1,5 @@
+import os
+import struct
 import unittest
 
 from movinkpad_host import pen
@@ -41,8 +43,8 @@ class PenEvents(unittest.TestCase):
         ev = self.state.update(hover())
         self.assertEqual(self.keys(ev), [(pen.BTN_TOOL_PEN, 1)])
         self.assertIn((pen.EV_ABS, pen.ABS_PRESSURE, 0), ev)
-        self.assertIn((pen.EV_ABS, pen.ABS_TILT_X, 52), ev)        # degrees x 100 on the wire
-        self.assertIn((pen.EV_ABS, pen.ABS_TILT_Y, -35), ev)
+        self.assertIn((pen.EV_ABS, pen.ABS_TILT_X, 5200), ev)      # centidegrees, passed through
+        self.assertIn((pen.EV_ABS, pen.ABS_TILT_Y, -3500), ev)
         ev = self.state.update(down())
         self.assertEqual(self.keys(ev), [(pen.BTN_TOUCH, 1)])
         self.assertIn((pen.EV_ABS, pen.ABS_PRESSURE, 4000), ev)
@@ -62,7 +64,29 @@ class PenEvents(unittest.TestCase):
         self.assertIn((pen.EV_ABS, pen.ABS_X, 0), ev)
         self.assertIn((pen.EV_ABS, pen.ABS_Y, pen.OUT_MAX), ev)
         self.assertIn((pen.EV_ABS, pen.ABS_PRESSURE, pen.PRESSURE_MAX), ev)
-        self.assertIn((pen.EV_ABS, pen.ABS_TILT_X, 90), ev)
+        self.assertIn((pen.EV_ABS, pen.ABS_TILT_X, pen.TILT_MAX), ev)
+
+
+class Uinput(unittest.TestCase):
+    def test_event_record_is_the_kernel_size(self):
+        self.assertEqual(pen.EVENT.size, 24 if struct.calcsize("l") == 8 else 16)   # struct input_event
+
+    def test_ended_releases_even_with_stale_flags(self):
+        state = pen.PenState(pen.Mapper(CANVAS, CANVAS))
+        state.update(down())
+        ev = state.update(down(state=pen.ENDED))
+        self.assertIn((pen.EV_KEY, pen.BTN_TOUCH, 0), ev)
+
+    @unittest.skipUnless(os.access("/dev/uinput", os.W_OK), "needs write access to /dev/uinput")
+    def test_real_device_accepts_whole_events(self):
+        dev = pen.Devices(pen.Mapper(CANVAS, CANVAS), touch=True)   # emit() raises on a short write
+        try:
+            dev.stylus(hover())
+            dev.stylus(down())
+            dev.contacts([Contact(1, 0, 3, 100, 200)])
+        finally:
+            dev.release_all()
+            dev.close()
 
 
 class TouchEvents(unittest.TestCase):

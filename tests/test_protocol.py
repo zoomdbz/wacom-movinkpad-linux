@@ -36,13 +36,17 @@ class Framing(unittest.TestCase):
                     p.HEADER.pack(14, 8, 2, 1, p.MAX_CONTROL_PAYLOAD + 1, 0)):        # length over cap
             with self.assertRaises(p.ProtocolError):
                 p.unpack_header(bad)
-        # a video picture may be bigger than a control payload
-        p.unpack_header(p.HEADER.pack(14, 102, 3, 1, p.MAX_CONTROL_PAYLOAD + 1, 0))
+        # inbound video is refused at the control cap; the tablet-side reader of our pictures raises the cap
+        big = p.HEADER.pack(14, 102, 3, 1, p.MAX_CONTROL_PAYLOAD + 1, 0)
+        with self.assertRaises(p.ProtocolError):
+            p.unpack_header(big)
+        p.unpack_header(big, max_payload=p.MAX_VIDEO_PAYLOAD)
 
     def test_touch_size_must_match_count(self):
         one = struct.pack("<hBBhh", 1, 7, 2, 100, 200)
         self.assertEqual(p.parse_touch(b"\x01" + one)[0].contact_id, 2)
-        for bad in (b"", b"\x02" + one, b"\x01" + one[:-1]):
+        two_same = b"\x02" + one + one
+        for bad in (b"", b"\x02" + one, b"\x01" + one[:-1], two_same, bytes([255]) + one * 255):
             with self.assertRaises(p.ProtocolError):
                 p.parse_touch(bad)
 

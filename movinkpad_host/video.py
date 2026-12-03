@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 START_CODE = b"\x00\x00\x00\x01"
 SLICE_TYPES = (1, 5)          # non-key and key picture slices
 HEADER_TYPES = (6, 7, 8, 9)   # SEI, SPS, PPS, access unit delimiter
+ENCODER_ORDER = ("nvcuda", "x264", "openh264")   # hardware first, then the better software encoder
 FPS = 30
 KEY_INTERVAL = FPS            # one key picture per second: the tablet has no known way to ask for one
 MAX_QUEUE = 4                 # pictures waiting for the socket; more than this and we jump to the next key picture
@@ -121,16 +122,19 @@ def _encoder(name, kbps):
     if name == "openh264":
         return ["openh264enc", "bitrate=%d" % (kbps * 1000), "gop-size=%d" % KEY_INTERVAL, "usage-type=screen",
                 "rate-control=bitrate", "complexity=low", "enable-frame-skip=false"]
+    if name == "x264":   # software fallback; needs gstreamer1.0-plugins-ugly
+        return ["x264enc", "bitrate=%d" % kbps, "key-int-max=%d" % KEY_INTERVAL, "bframes=0", "tune=zerolatency",
+                "speed-preset=ultrafast", "byte-stream=true", "aud=true"]
     raise VideoError("unknown encoder %r" % name)
 
 
 def find_encoder(wanted="auto"):
-    names = ("nvcuda", "openh264") if wanted == "auto" else (wanted,)
+    names = ENCODER_ORDER if wanted == "auto" else (wanted,)
     for name in names:
         element = _encoder(name, 1)[0]
         if subprocess.run(["gst-inspect-1.0", "--exists", element], capture_output=True).returncode == 0:
             return name
-    raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad or the NVIDIA plugin" % ", ".join(names))
+    raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad (openh264enc and the NVIDIA encoder) or gstreamer1.0-plugins-ugly (x264enc)" % ", ".join(names))
 
 
 def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None):
@@ -182,8 +186,8 @@ class VideoFeed:
         self._reader = [asyncio.create_task(self._read_stdout()), asyncio.create_task(self._read_stderr())]
 
     async def _read_stderr(self):
-        while line := await self._proc.stderr.readline():
-            self.stderr_tail.append(line.decode("utf-8", "replace").rstrip())
+        while chunk := await self._proc.stderr.read(4096):   # chunks, not lines: a huge line must not kill this task
+            self.stderr_tail.append(chunk.decode("utf-8", "replace").strip()[-300:])
 
     async def _read_stdout(self):
         splitter = PictureSplitter()
@@ -193,8 +197,8 @@ class VideoFeed:
                     self._on_picture(pic)
             await self._proc.wait()
             self._error = VideoError("encoder stopped (exit %s): %s" % (self._proc.returncode, " | ".join(self.stderr_tail)))
-        except VideoError as e:
-            self._error = e
+        except Exception as e:
+            self._error = e if isinstance(e, VideoError) else VideoError("video reader failed: %s" % e)
         self._wake.set()
 
     def _on_picture(self, pic):
@@ -241,14 +245,17 @@ class VideoFeed:
         proc, self._proc = self._proc, None
         if proc is None:
             return
-        if proc.returncode is None:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(proc.pid, sig)
-                    await asyncio.wait_for(proc.wait(), 2.0)
-                    break
-                except (ProcessLookupError, asyncio.TimeoutError):
-                    continue
+        for sig in (signal.SIGTERM, signal.SIGKILL):   # the group, even if gst-launch itself already exited
+            try:
+                os.killpg(proc.pid, sig)
+                await asyncio.wait_for(proc.wait(), 2.0)
+                if sig == signal.SIGTERM:
+                    await asyncio.sleep(0.2)
+                    os.killpg(proc.pid, 0)   # raises if the group is gone
+            except ProcessLookupError:
+                break
+            except asyncio.TimeoutError:
+                continue
         for task in self._reader:
             task.cancel()
         await asyncio.gather(*self._reader, return_exceptions=True)

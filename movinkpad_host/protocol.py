@@ -14,6 +14,7 @@ HEADER = struct.Struct("<IhhIII")  # magic, id, kind, seq, length, error
 MAX_CONTROL_PAYLOAD = 64 * 1024
 MAX_VIDEO_PAYLOAD = 8 * 1024 * 1024  # one picture; a 2200x1440 key picture was 133 KB in our tests
 DISPLAY_RECORD_SIZE = 1242
+MAX_CONTACTS = 10   # what the host told the tablet it accepts
 
 
 class ProtocolError(Exception):
@@ -63,8 +64,8 @@ def pack(msg_id, kind, seq, payload=b"", error=0):
     return HEADER.pack(MAGIC, msg_id, kind, seq, len(payload), error) + payload
 
 
-def unpack_header(data):
-    """Parse 20 header bytes. The length must fit the cap for its kind."""
+def unpack_header(data, max_payload=MAX_CONTROL_PAYLOAD):
+    """Parse 20 header bytes. The payload length must fit max_payload (the host never receives video, so the default is small)."""
     if len(data) != HEADER_SIZE:
         raise ProtocolError("header must be %d bytes, got %d" % (HEADER_SIZE, len(data)))
     magic, msg_id, kind, seq, length, error = HEADER.unpack(data)
@@ -72,9 +73,8 @@ def unpack_header(data):
         raise ProtocolError("bad magic %d" % magic)
     if kind not in iter(Kind):
         raise ProtocolError("bad kind %d" % kind)
-    cap = MAX_VIDEO_PAYLOAD if msg_id == Msg.SCREEN_EVENT else MAX_CONTROL_PAYLOAD
-    if length > cap:
-        raise ProtocolError("payload %d over cap %d" % (length, cap))
+    if length > max_payload:
+        raise ProtocolError("payload %d over cap %d" % (length, max_payload))
     return Header(msg_id, kind, seq, length, error)
 
 
@@ -183,6 +183,9 @@ def parse_stylus(payload):
 
 
 def parse_touch(payload):
-    if not payload or len(payload) != 1 + 8 * payload[0]:
-        raise ProtocolError("touch event size does not match its contact count")
-    return [Contact(*struct.unpack_from("<hBBhh", payload, 1 + 8 * i)) for i in range(payload[0])]
+    if not payload or payload[0] > MAX_CONTACTS or len(payload) != 1 + 8 * payload[0]:
+        raise ProtocolError("touch event size does not match its contact count, or too many contacts")
+    contacts = [Contact(*struct.unpack_from("<hBBhh", payload, 1 + 8 * i)) for i in range(payload[0])]
+    if len({c.contact_id for c in contacts}) != len(contacts):
+        raise ProtocolError("touch event repeats a contact id")
+    return contacts

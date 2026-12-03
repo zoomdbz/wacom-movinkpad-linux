@@ -24,15 +24,18 @@ UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
 UI_DEV_SETUP, UI_ABS_SETUP = 0x405C5503, 0x401C5504
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT, UI_SET_PROPBIT = 0x40045564, 0x40045565, 0x40045567, 0x4004556E
 
+EVENT = struct.Struct("@llHHi")   # struct input_event: native layout, 24 bytes on 64-bit Linux (time, type, code, value)
+
 RAW_MAX = 32767        # the range the host told the tablet it would get (see protocol.stylus_boundary)
 OUT_MAX = 32767
 PRESSURE_MAX = 8191
-TILT_MAX_DEG = 90
+TILT_MAX = 9000        # centidegrees, the range the host declared to the tablet
+TILT_RES = 5730        # units per radian (57.2958 x 100): libinput reads nonzero tilt resolution this way
 MAX_CONTACTS = 10
 
 # stylus flags and states, from docs/protocol.md section 8
 TIP, BARREL, ERASER, INVERT, IN_RANGE, BUTTON_3 = 1, 2, 4, 8, 16, 32
-CANCELLED = 5
+ENDED, CANCELLED = 4, 5
 
 
 class Mapper:
@@ -68,7 +71,7 @@ class PenState:
         self._keys = {BTN_TOUCH: 0, BTN_STYLUS: 0, BTN_STYLUS2: 0}
 
     def update(self, s: Stylus):
-        if s.state == CANCELLED or not s.flags & (IN_RANGE | TIP):
+        if s.state in (ENDED, CANCELLED) or not s.flags & (IN_RANGE | TIP):
             return self.release()
         tool = BTN_TOOL_RUBBER if s.flags & (ERASER | INVERT) else BTN_TOOL_PEN
         touching = int(bool(s.flags & TIP) or s.pressure > 0)
@@ -81,8 +84,8 @@ class PenState:
         x, y = self._map(_clamp(s.x, 0, RAW_MAX), _clamp(s.y, 0, RAW_MAX))
         events += [(EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y),
                    (EV_ABS, ABS_PRESSURE, _clamp(s.pressure, 0, PRESSURE_MAX) if touching else 0),
-                   (EV_ABS, ABS_TILT_X, _clamp(int(s.tilt_a / 100), -TILT_MAX_DEG, TILT_MAX_DEG)),   # degrees x 100 on the wire
-                   (EV_ABS, ABS_TILT_Y, _clamp(int(s.tilt_b / 100), -TILT_MAX_DEG, TILT_MAX_DEG))]   # which tilt is X is inferred
+                   (EV_ABS, ABS_TILT_X, _clamp(s.tilt_a, -TILT_MAX, TILT_MAX)),   # centidegrees on the wire
+                   (EV_ABS, ABS_TILT_Y, _clamp(s.tilt_b, -TILT_MAX, TILT_MAX))]   # which tilt is X is inferred
         events += self._set_keys({BTN_TOUCH: touching, BTN_STYLUS: int(bool(s.flags & BARREL)),
                                   BTN_STYLUS2: int(bool(s.flags & BUTTON_3))})
         return events
@@ -115,7 +118,7 @@ class TouchState:
         events = []
         before = len(self._slots)
         for c in contacts:
-            if c.state in (4, CANCELLED):
+            if c.state in (ENDED, CANCELLED):
                 if c.contact_id in self._slots:
                     events += self._select(self._slots.pop(c.contact_id)) + [(EV_ABS, ABS_MT_TRACKING_ID, -1)]
                 continue
@@ -165,8 +168,9 @@ class UInputDevice:
 
     def emit(self, events):
         if events:
-            data = b"".join(struct.pack("<llHHi", 0, 0, t, c, v) for t, c, v in events)
-            os.write(self._fd, data + struct.pack("<llHHi", 0, 0, EV_SYN, SYN_REPORT, 0))
+            data = b"".join(EVENT.pack(0, 0, t, c, v) for t, c, v in events) + EVENT.pack(0, 0, EV_SYN, SYN_REPORT, 0)
+            if os.write(self._fd, data) != len(data):
+                raise OSError("short write to /dev/uinput")
 
     def close(self):
         if self._fd is not None:
@@ -184,7 +188,7 @@ class Devices:
             self._pen_state = PenState(mapper)
             self._pen = UInputDevice("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2],
                                      [(ABS_X, 0, OUT_MAX, 100), (ABS_Y, 0, OUT_MAX, 100), (ABS_PRESSURE, 0, PRESSURE_MAX, 0),
-                                      (ABS_TILT_X, -TILT_MAX_DEG, TILT_MAX_DEG, 0), (ABS_TILT_Y, -TILT_MAX_DEG, TILT_MAX_DEG, 0)])
+                                      (ABS_TILT_X, -TILT_MAX, TILT_MAX, TILT_RES), (ABS_TILT_Y, -TILT_MAX, TILT_MAX, TILT_RES)])
             if touch:
                 self._touch_state = TouchState(mapper)
                 self._touch = UInputDevice("MovinkPad Touch", [BTN_TOUCH],

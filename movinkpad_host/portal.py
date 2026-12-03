@@ -49,10 +49,13 @@ def open_screencast(timeout=120.0):
         token = "mh" + secrets.token_hex(6)
         rpath = "/org/freedesktop/portal/desktop/request/%s/%s" % (name, token)
         box = []
-        sub = conn.signal_subscribe(None, "org.freedesktop.portal.Request", "Response", rpath, None,
-                                    Gio.DBusSignalFlags.NONE, lambda *a: box.append(a[5].unpack()))
+        subs = [conn.signal_subscribe(None, "org.freedesktop.portal.Request", "Response", rpath, None,
+                                      Gio.DBusSignalFlags.NONE, lambda *a: box.append(a[5].unpack()))]
         try:
-            conn.call_sync(dest, path, iface, method, args_fn(token), GLib.VariantType("(o)"), 0, -1, None)
+            handle = conn.call_sync(dest, path, iface, method, args_fn(token), GLib.VariantType("(o)"), 0, -1, None).unpack()[0]
+            if handle != rpath:   # the portal may hand back another request path: listen there too
+                subs.append(conn.signal_subscribe(None, "org.freedesktop.portal.Request", "Response", handle, None,
+                                                  Gio.DBusSignalFlags.NONE, lambda *a: box.append(a[5].unpack())))
             deadline = time.monotonic() + timeout
             while not box:
                 if time.monotonic() > deadline:
@@ -60,17 +63,21 @@ def open_screencast(timeout=120.0):
                 if not context.iteration(False):
                     time.sleep(0.02)
         finally:
-            conn.signal_unsubscribe(sub)
+            for sub in subs:
+                conn.signal_unsubscribe(sub)
         code, results = box[0]
         if code != 0:
             raise PortalError("screen share was %s" % ("cancelled" if code == 1 else "refused"))
         return results
 
     v = GLib.Variant
+    modes = conn.call_sync(dest, path, "org.freedesktop.DBus.Properties", "Get", v("(ss)", (iface, "AvailableCursorModes")),
+                           GLib.VariantType("(v)"), 0, -1, None).unpack()[0]
+    cursor_mode = 2 if modes & 2 else 1   # embedded cursor if offered, else none
     created = request("CreateSession", lambda t: v("(a{sv})", ({"handle_token": v("s", t), "session_handle_token": v("s", "mh" + secrets.token_hex(6))},)))
     session = created["session_handle"]
     request("SelectSources", lambda t: v("(oa{sv})", (session, {"handle_token": v("s", t), "types": v("u", 1),
-                                                               "multiple": v("b", False), "cursor_mode": v("u", 2)})))
+                                                               "multiple": v("b", False), "cursor_mode": v("u", cursor_mode)})))
     started = request("Start", lambda t: v("(osa{sv})", (session, "", {"handle_token": v("s", t)})))
     streams = started.get("streams") or []
     if not streams:

@@ -1,6 +1,6 @@
 # MovinkPad Instant Pen Display: wire protocol notes (our own words)
 
-Status 2026-12-03. Source: our own live tests against our own tablet (DTHA116, Instant Pen Display app 1.4.12) and our static reading of its app. Every row of evidence is kept in a private evidence ledger (its ids appear in brackets). This file holds observations only. The host code is written from this file, not from the Wacom app. Marks: (O) observed live, (C) read from code or disassembly and not yet seen on the wire, (I) inferred.
+Status 2026-12-03. Source: our own live tests against our own MovinkPad 11 tablet (Instant Pen Display app 1.4.12) and our static reading of its app. Every row of evidence is kept in a private evidence ledger (its ids appear in brackets). This file holds observations only. The host code is written from this file, not from the Wacom app. Marks: (O) observed live, (C) read from code or disassembly and not yet seen on the wire, (I) inferred.
 
 No Wacom code, assets, keys, packages or decompiled text belong in the host repository. The host is MIT licensed.
 

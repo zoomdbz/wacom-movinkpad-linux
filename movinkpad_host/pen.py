@@ -93,14 +93,14 @@ class PenState:
             events.append((EV_KEY, tool, 1))
             self._tool = tool
         x, y = self._map(_clamp(s.x, 0, RAW_MAX), _clamp(s.y, 0, RAW_MAX))
+        keep = self._side_buttons
+        events += self._set_keys({BTN_TOUCH: touching, BTN_STYLUS: int(keep and bool(s.flags & BARREL)),   # buttons before axes, as the input docs ask
+                                  BTN_STYLUS2: int(keep and bool(s.flags & BUTTON_3)),
+                                  BTN_STYLUS3: int(keep and bool(s.flags & BUTTON_4))})
         events += [(EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y),
                    (EV_ABS, ABS_PRESSURE, _clamp(s.pressure, 0, PRESSURE_MAX) if touching else 0),
                    (EV_ABS, ABS_TILT_X, _clamp(s.tilt_a, -TILT_MAX, TILT_MAX)),   # centidegrees on the wire
                    (EV_ABS, ABS_TILT_Y, _clamp(s.tilt_b, -TILT_MAX, TILT_MAX))]   # which tilt is X is inferred
-        keep = self._side_buttons
-        events += self._set_keys({BTN_TOUCH: touching, BTN_STYLUS: int(keep and bool(s.flags & BARREL)),
-                                  BTN_STYLUS2: int(keep and bool(s.flags & BUTTON_3)),
-                                  BTN_STYLUS3: int(keep and bool(s.flags & BUTTON_4))})
         return events
 
     def release(self):
@@ -124,15 +124,17 @@ class TouchState:
     def __init__(self, mapper):
         self._map = mapper
         self._slots = {}   # tablet contact id -> slot
+        self._ids = {}     # tablet contact id -> tracking id
         self._tracking = 0
         self._current = None
 
     def update(self, contacts):
         events = []
         before = len(self._slots)
-        for c in contacts:
+        for c in sorted(contacts, key=lambda c: c.state not in (ENDED, CANCELLED)):   # ended fingers first: frees their slots
             if c.state in (ENDED, CANCELLED):
                 if c.contact_id in self._slots:
+                    self._ids.pop(c.contact_id, None)
                     events += self._select(self._slots.pop(c.contact_id)) + [(EV_ABS, ABS_MT_TRACKING_ID, -1)]
                 continue
             if c.contact_id not in self._slots:
@@ -141,6 +143,9 @@ class TouchState:
                     continue
                 self._slots[c.contact_id] = free
                 self._tracking = (self._tracking + 1) % 65535
+                while self._tracking in self._ids.values():   # never reuse the id of a finger that is still down
+                    self._tracking = (self._tracking + 1) % 65535
+                self._ids[c.contact_id] = self._tracking
                 events += self._select(free) + [(EV_ABS, ABS_MT_TRACKING_ID, self._tracking)]
             x, y = self._map(_clamp(c.x, 0, RAW_MAX), _clamp(c.y, 0, RAW_MAX))
             events += self._select(self._slots[c.contact_id]) + [(EV_ABS, ABS_MT_POSITION_X, x), (EV_ABS, ABS_MT_POSITION_Y, y)]
@@ -172,8 +177,8 @@ class UInputDevice:
                 fcntl.ioctl(self._fd, UI_SET_KEYBIT, code)
             for code, low, high, res in axes:
                 fcntl.ioctl(self._fd, UI_SET_ABSBIT, code)
-                fcntl.ioctl(self._fd, UI_ABS_SETUP, struct.pack("<H2x6i", code, 0, low, high, 0, 0, res))
-            fcntl.ioctl(self._fd, UI_DEV_SETUP, struct.pack("<4H80sI", BUS_VIRTUAL, 0, 0, 1, name.encode(), 0))
+                fcntl.ioctl(self._fd, UI_ABS_SETUP, struct.pack("=H2x6i", code, 0, low, high, 0, 0, res))
+            fcntl.ioctl(self._fd, UI_DEV_SETUP, struct.pack("=4H80sI", BUS_VIRTUAL, 0, 0, 1, name.encode(), 0))
             fcntl.ioctl(self._fd, UI_DEV_CREATE)
         except BaseException:
             os.close(self._fd)

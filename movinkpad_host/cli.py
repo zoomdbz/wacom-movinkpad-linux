@@ -31,15 +31,24 @@ def read_last_ip():
 
 def save_last_ip(ip):
     os.makedirs(config_dir(), mode=0o700, exist_ok=True)
-    fd = os.open(os.path.join(config_dir(), "last-ip"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = os.path.join(config_dir(), "last-ip.%d.tmp" % os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(ip + "\n")
+    os.replace(tmp, os.path.join(config_dir(), "last-ip"))   # replaces a symlink itself, never follows it
 
 
 def bitrate(text):
     value = int(text)
     if not 500 <= value <= 100000:
         raise argparse.ArgumentTypeError("must be 500 to 100000")
+    return value
+
+
+def edge_trim(text):
+    value = float(text)
+    if not 0 <= value < 50:   # also rejects nan
+        raise argparse.ArgumentTypeError("must be from 0 up to (not including) 50")
     return value
 
 
@@ -52,7 +61,7 @@ def parse_args(argv):
     ap.add_argument("--fit", choices=("fill", "letterbox"), default="fill", help="fill: stretch the screen to the tablet edge to edge (default); letterbox: keep its shape, add black bars")
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
     ap.add_argument("--bitrate", type=bitrate, default=12000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 12000)")
-    ap.add_argument("--edge-trim", type=float, default=0.8, metavar="PERCENT", help="pen only: the picture ends this many percent inside the pen range at each edge (default 0.8, 0 to turn off)")
+    ap.add_argument("--edge-trim", type=edge_trim, default=0.8, metavar="PERCENT", help="pen only: the picture ends this many percent inside the pen range at each edge (default 0.8, 0 to turn off)")
     ap.add_argument("--side-buttons", choices=("forward", "off"), default="forward", help="forward: the pen side switches also click on the PC (default); off: they only drive the tablet's own sidebar")
     ap.add_argument("--no-touch", dest="touch", action="store_false", help="do not create the virtual touchscreen (touch is on by default)")
     ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
@@ -107,11 +116,11 @@ async def amain(args, ip, code, source_size, pipewire):
         await session.Session(ip, feed, ports=ports, code=code, canvas=CANVAS,
                               on_stylus=devices.stylus, on_touch=devices.contacts).run()
     finally:
-        await feed.stop()
         try:
             devices.release_all()   # let go of any held pen tool or finger before the devices go away
         finally:
             devices.close()
+            await feed.stop()
 
 
 def main(argv=None):

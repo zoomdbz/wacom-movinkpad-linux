@@ -124,8 +124,8 @@ class Session:
         exc = task.exception()
         self._result.set_exception(Disconnected("the tablet closed the link") if isinstance(exc, ConnectionError) else exc)
 
-    async def _read(self, reader, timeout):
-        head = p.unpack_header(await asyncio.wait_for(reader.readexactly(p.HEADER_SIZE), timeout))
+    async def _read(self, reader, timeout, prefix=b""):
+        head = p.unpack_header(prefix + await asyncio.wait_for(reader.readexactly(p.HEADER_SIZE - len(prefix)), timeout))
         payload = await asyncio.wait_for(reader.readexactly(head.length), timeout) if head.length else b""
         return head, payload
 
@@ -229,7 +229,10 @@ class Session:
         log.info("streaming %dx%d", *self.canvas)
         writer, frame = self._data[1], 0
         while True:
-            picture = await self.feed.next()
+            try:
+                picture = await asyncio.wait_for(self.feed.next(), self.idle_timeout)
+            except asyncio.TimeoutError:
+                raise SessionError("the encoder stopped producing pictures")
             writer.write(p.pack(p.Msg.SCREEN_EVENT, p.Kind.DATA, frame & 0xFFFFFFFF, p.screen_event_payload(picture.data)))
             await self._drain(writer)
             frame += 1
@@ -240,9 +243,12 @@ class Session:
         reader = self._data[0]
         while True:
             try:
-                header, payload = await self._read(reader, None)
+                first = await reader.readexactly(1)   # idle time between records is fine; a half record is not
+                header, payload = await self._read(reader, self.idle_timeout, prefix=first)
             except (asyncio.IncompleteReadError, ConnectionError):
                 raise Disconnected("the tablet closed the data link")
+            except asyncio.TimeoutError:
+                raise SessionError("the tablet sent half a message and stopped")
             if header.msg_id == p.Msg.STYLUS_EVENT:
                 event = p.parse_stylus(payload)
                 if not self._saw_pen:

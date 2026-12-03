@@ -128,11 +128,21 @@ def _encoder(name, kbps):
     raise VideoError("unknown encoder %r" % name)
 
 
+def _encoder_works(name):
+    """Encode three small frames. The element can exist and still fail to load (driver, GPU)."""
+    args = (["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=3", "!", "video/x-raw,width=640,height=480,framerate=30/1",
+             "!", "videoconvert", "!"] + _encoder(name, 1000) + ["!", "fakesink"])
+    try:
+        return subprocess.run(args, capture_output=True, timeout=15, stdin=subprocess.DEVNULL).returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+
+
 def find_encoder(wanted="auto"):
     names = ENCODER_ORDER if wanted == "auto" else (wanted,)
     for name in names:
         element = _encoder(name, 1)[0]
-        if subprocess.run(["gst-inspect-1.0", "--exists", element], capture_output=True).returncode == 0:
+        if subprocess.run(["gst-inspect-1.0", "--exists", element], capture_output=True).returncode == 0 and _encoder_works(name):
             return name
     raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad (openh264enc and the NVIDIA encoder) or gstreamer1.0-plugins-ugly (x264enc)" % ", ".join(names))
 
@@ -216,7 +226,10 @@ class VideoFeed:
         if len(self._queue) > MAX_QUEUE:
             log.debug("video queue full, jumping to the next key picture")
             self._queue.clear()
-            self._need_key = True
+            if pic.key:   # a fresh key picture is the one to keep
+                self._queue.append(pic)
+            else:
+                self._need_key = True
         self._wake.set()
 
     async def wait_setup(self, timeout):
@@ -244,9 +257,13 @@ class VideoFeed:
             raise self._error
 
     async def stop(self):
-        proc, self._proc = self._proc, None
+        proc = self._proc
         if proc is None:
             return
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)   # sent before the first await, so a second cancel cannot skip it
+        except ProcessLookupError:
+            pass
         for sig in (signal.SIGTERM, signal.SIGKILL):   # the group, even if gst-launch itself already exited
             try:
                 os.killpg(proc.pid, sig)
@@ -258,6 +275,7 @@ class VideoFeed:
                 break
             except asyncio.TimeoutError:
                 continue
+        self._proc = None
         for task in self._reader:
             task.cancel()
         await asyncio.gather(*self._reader, return_exceptions=True)

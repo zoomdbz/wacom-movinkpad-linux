@@ -73,7 +73,9 @@ def open_screencast(timeout=120.0):
     v = GLib.Variant
     modes = conn.call_sync(dest, path, "org.freedesktop.DBus.Properties", "Get", v("(ss)", (iface, "AvailableCursorModes")),
                            GLib.VariantType("(v)"), 0, -1, None).unpack()[0]
-    cursor_mode = 2 if modes & 2 else 1   # embedded cursor if offered, else none
+    cursor_mode = next((m for m in (2, 1, 4) if modes & m), None)   # embedded, else hidden, else metadata: only what is advertised
+    if cursor_mode is None:
+        raise PortalError("the portal offers no cursor mode")
     created = request("CreateSession", lambda t: v("(a{sv})", ({"handle_token": v("s", t), "session_handle_token": v("s", "mh" + secrets.token_hex(6))},)))
     session = created["session_handle"]
     request("SelectSources", lambda t: v("(oa{sv})", (session, {"handle_token": v("s", t), "types": v("u", 1),

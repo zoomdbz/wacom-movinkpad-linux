@@ -207,6 +207,28 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await tablet.stop()
 
+    async def test_stalled_half_message_ends_the_session(self):
+        tablet = FakeTablet()
+        await tablet.start()
+        sess = make_session(tablet, FakeFeed(), [], idle_timeout=0.5)
+
+        class Mute:   # the fake control side writes a pen event here after START_DISPLAY; swallow it
+            def write(self, data):
+                pass
+
+        async def half(reader, writer):
+            tablet.data_writer = Mute()
+            writer.write(b"\x0e")        # one byte of a header, then silence
+            tablet._data_ready.set()
+            await asyncio.sleep(5)
+        tablet.data.close()
+        tablet.data = await asyncio.start_server(half, "127.0.0.1", tablet.ports[1])
+        try:
+            with self.assertRaisesRegex(s.SessionError, "half a message"):
+                await asyncio.wait_for(sess.run(), 10)
+        finally:
+            await tablet.stop()
+
     async def test_data_port_is_pinned(self):
         tablet = FakeTablet()
         await tablet.start()

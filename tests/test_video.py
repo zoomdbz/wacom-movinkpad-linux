@@ -105,6 +105,18 @@ class LiveEncoder(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(feed._proc)
 
 
+class QueuePolicy(unittest.IsolatedAsyncioTestCase):
+    async def test_overflow_keeps_an_arriving_key_picture(self):
+        from movinkpad_host.video import MAX_QUEUE, Picture
+        feed = VideoFeed(["true"])
+        feed.begin_streaming()
+        feed._on_picture(Picture(b"k", True, b""))
+        for _ in range(MAX_QUEUE - 1):
+            feed._on_picture(Picture(b"p", False, b""))
+        feed._on_picture(Picture(b"K", True, b""))     # one too many, and it is a key picture
+        self.assertEqual([p.data for p in feed._queue], [b"K"])
+
+
 class Pipeline(unittest.TestCase):
     def test_test_source_command_has_no_shell_and_ends_in_a_pipe(self):
         args = pipeline_args("test", (2200, 1440), 12000, "nvcuda")

@@ -114,6 +114,11 @@ class PenEvents(unittest.TestCase):
         ev = self.state.update(down(state=pen.CANCELLED))
         self.assertEqual(set(self.keys(ev)), {(pen.BTN_TOUCH, 0), (pen.BTN_STYLUS, 0), (pen.BTN_TOOL_RUBBER, 0)})
 
+    def test_button_events_come_before_axes(self):
+        ev = self.state.update(down())
+        first_axis = min(i for i, e in enumerate(ev) if e[0] == pen.EV_ABS)
+        self.assertLess(max(i for i, e in enumerate(ev) if e[0] == pen.EV_KEY), first_axis)
+
     def test_wild_values_are_clamped(self):
         ev = self.state.update(down(x=-5, y=40000, pressure=30000, tilt_a=30000))
         self.assertIn((pen.EV_ABS, pen.ABS_X, 0), ev)
@@ -142,6 +147,22 @@ class Uinput(unittest.TestCase):
         finally:
             dev.release_all()
             dev.close()
+
+
+class TouchEdgeCases(unittest.TestCase):
+    def test_ended_finger_frees_its_slot_before_a_new_one_starts(self):
+        t = pen.TouchState(pen.Mapper(CANVAS, CANVAS))
+        t.update([Contact(1, 0, i, 100, 100) for i in range(10)])           # all ten slots busy
+        ev = t.update([Contact(1, 0, 20, 5, 5), Contact(4, 0, 0, 0, 0)])    # new finger listed before the ended one
+        self.assertIn((pen.EV_ABS, pen.ABS_MT_POSITION_X, 5), ev[:0] + ev)  # the new finger was not dropped
+
+    def test_tracking_ids_of_held_fingers_are_not_reused(self):
+        t = pen.TouchState(pen.Mapper(CANVAS, CANVAS))
+        t.update([Contact(1, 0, 1, 10, 10)])
+        held = t._ids[1]
+        t._tracking = held - 1                                              # force the counter back onto the held id
+        t.update([Contact(1, 0, 2, 20, 20)])
+        self.assertNotEqual(t._ids[2], held)
 
 
 class TouchEvents(unittest.TestCase):

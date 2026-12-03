@@ -27,7 +27,7 @@ class FakeFeed:
 
     async def next(self):
         await asyncio.sleep(0.01)
-        return type("Pic", (), {"data": b"\x00\x00\x00\x01\x65frame"})()
+        return type("Pic", (), {"data": b"\x00\x00\x00\x01\x65frame", "key": True})()
 
 
 async def read_msg(reader):
@@ -133,6 +133,16 @@ def make_session(tablet, feed, got, **kw):
                      on_stylus=got.append, keepalive_interval=0.05, **kw)
 
 
+class Pacing(unittest.TestCase):
+    def test_pauses_when_the_tablet_falls_behind_and_resumes_only_at_a_key_picture(self):
+        steps = [(5, False, True), (25, False, False), (25, True, False), (2, False, False), (10, True, False), (3, True, True), (3, False, True)]
+        skipping, sent = False, []
+        for backlog, key, want in steps:   # (tablet backlog, key picture?, should it be sent?)
+            send, skipping = s.pace(skipping, backlog, key)
+            sent.append(send)
+        self.assertEqual(sent, [w for _, _, w in steps])
+
+
 class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_full_handshake_video_keepalive_and_pen(self):
         tablet, feed, got = FakeTablet(), FakeFeed(), []
@@ -169,6 +179,30 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             await tablet.stop()
         self.assertTrue(tablet.setup_reply.startswith(struct.pack("<i", len(tablet.setup_reply) - 4)))
         self.assertGreaterEqual(tablet.frames, 3)
+
+    async def test_a_task_that_will_not_stop_cannot_hang_the_cleanup(self):
+        release = []
+
+        class Stubborn(s.Session):
+            async def _watchdog(self):
+                while not release:   # ignores cancel, like whatever hung a real stop once
+                    try:
+                        await asyncio.sleep(0.05)
+                    except asyncio.CancelledError:
+                        pass
+        tablet = FakeTablet()
+        await tablet.start()
+        try:
+            sess = Stubborn("127.0.0.1", FakeFeed(), ports=tablet.ports, code=tablet.passcode, pairing_port=tablet.pairing_port,
+                            keepalive_interval=0.05, idle_timeout=2.0)
+            run = asyncio.ensure_future(sess.run())
+            done, _ = await asyncio.wait([run], timeout=8)   # not wait_for: that would wait on the stuck task too
+            self.assertIn(run, done)
+            with self.assertRaises(s.Disconnected):
+                run.result()
+        finally:
+            release.append(1)
+            await tablet.stop()
 
     async def test_wrong_passcode_stops_before_the_control_port(self):
         tablet = FakeTablet(passcode=111111)

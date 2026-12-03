@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 PAIRING_PORT = 50110
 WIFI_PORTS = (54113, 54837)    # control, data: tablet not cabled
 CABLE_PORTS = (54112, 54836)   # control, data: tablet cabled (ignores the other pair)
+BACKLOG_HIGH, BACKLOG_LOW = 20, 4   # tablet pictures waiting to decode: healthy runs peaked at 13, one that froze reached 62
 ENCODE_NVENC = 32              # a label to the tablet; it picks this one and decodes standard H.264
 
 
@@ -55,6 +56,15 @@ async def pair(host, code, port=PAIRING_PORT, timeout=5.0):
         raise SessionError("the tablet rejected the code. Codes change every 30 seconds; type the one on screen now")
 
 
+def pace(skipping, backlog, key):
+    """(send this picture?, skipping afterwards). Once skipping, the stream can only restart at a key picture."""
+    if not skipping and backlog > BACKLOG_HIGH:
+        skipping = True
+    if skipping and key and backlog <= BACKLOG_LOW:
+        skipping = False
+    return not skipping, skipping
+
+
 class Session:
     def __init__(self, host, feed, *, ports=WIFI_PORTS, code=None, pairing_port=PAIRING_PORT, canvas=(2200, 1440),
                  on_stylus=None, on_touch=None, idle_timeout=10.0, handshake_timeout=10.0, display_timeout=5.0,
@@ -69,6 +79,7 @@ class Session:
         self._saw_pen = False
         self._saw_touch = False
         self._last_queue_report = None
+        self._backlog, self._backlog_at = 0, 0.0   # tablet pictures waiting to decode, and when it said so
         self._tasks = set()
         self._result = None
         self._control = self._data = None   # (reader, writer)
@@ -92,10 +103,13 @@ class Session:
         finally:
             for t in self._tasks:
                 t.cancel()
-            await asyncio.gather(*self._tasks, return_exceptions=True)
-            for pair_ in (self._control, self._data):
+            for pair_ in (self._control, self._data):   # closed before the wait, so no task stays stuck on a dead link
                 if pair_:
                     pair_[1].close()
+            # bounded: a stop once hung here after the tablet froze (cause not found); never block the cleanup after it
+            stuck = (await asyncio.wait(self._tasks, timeout=3))[1] if self._tasks else ()
+            if stuck:
+                log.warning("%d session tasks did not stop within 3 s; leaving them", len(stuck))
 
     async def _open(self):
         hint = " Try %s." % ("without --cable-attached" if self.control_port == CABLE_PORTS[0] else "--cable-attached")
@@ -194,7 +208,8 @@ class Session:
             return   # the tablet echoes our keep-alive
         if msg == p.Msg.FRAME_QUEUE_COUNT:
             report = p.parse_frame_queue_count(payload)
-            if report != self._last_queue_report:   # measurement only for now: the healthy baseline decides the pacing rule
+            self._backlog, self._backlog_at = report[0], time.monotonic()
+            if report != self._last_queue_report:   # logged only when it changes
                 log.debug("tablet queue: %d to decode, %d to render, %d ms receive, %d ms decode", *report)
                 self._last_queue_report = report
             return
@@ -235,13 +250,20 @@ class Session:
         await self._send_control(p.Msg.START_DISPLAY, p.Kind.RESPONSE, request.seq, p.start_display_response(setup))
         self.feed.begin_streaming()
         log.info("streaming %dx%d", *self.canvas)
-        writer, frame = self._data[1], 0
+        writer, frame, skipping = self._data[1], 0, False
         rate_start, rate_frames = time.monotonic(), 0
         while True:
             try:
                 picture = await asyncio.wait_for(self.feed.next(), self.idle_timeout)
             except asyncio.TimeoutError:
                 raise SessionError("the encoder stopped producing pictures")
+            backlog = self._backlog if time.monotonic() - self._backlog_at < 1.0 else 0   # an old report says nothing
+            send, now_skipping = pace(skipping, backlog, picture.key)
+            if now_skipping != skipping:
+                log.info("tablet %s (%d pictures waiting to decode)", "behind: pausing the video" if now_skipping else "caught up: video resumed", backlog)
+                skipping = now_skipping
+            if not send:
+                continue
             writer.write(p.pack(p.Msg.SCREEN_EVENT, p.Kind.DATA, frame & 0xFFFFFFFF, p.screen_event_payload(picture.data)))
             await self._drain(writer)
             frame += 1
@@ -254,16 +276,31 @@ class Session:
 
     async def _data_loop(self):
         reader = self._data[0]
+        gaps, last, report = [], None, time.monotonic()   # pen arrival gaps, to compare cable and Wi-Fi (debug)
+        sock = self._data[1].get_extra_info("socket")
+        # Linux only: ack pen data at once; over adb this removed 40 ms stalls (pen gaps p95 21.8 to 12.2 ms)
+        quickack = getattr(socket, "TCP_QUICKACK", None)
         while True:
             try:
                 first = await reader.readexactly(1)   # idle time between records is fine; a half record is not
                 header, payload = await self._read(reader, self.idle_timeout, prefix=first)
+                if quickack is not None and sock is not None:
+                    sock.setsockopt(socket.IPPROTO_TCP, quickack, 1)   # Linux turns it off again, so set it after every read
             except (asyncio.IncompleteReadError, ConnectionError):
                 raise Disconnected("the tablet closed the data link")
             except asyncio.TimeoutError:
                 raise SessionError("the tablet sent half a message and stopped")
             if header.msg_id == p.Msg.STYLUS_EVENT:
                 event = p.parse_stylus(payload)
+                now = time.monotonic()
+                if last is not None and now - last < 0.1:   # longer gaps are the pen out of range
+                    gaps.append((now - last) * 1000)
+                last = now
+                if now - report >= 1 and len(gaps) > 20:
+                    gaps.sort()
+                    log.debug("pen: %d gaps, median %.1f ms, p95 %.1f ms, max %.1f ms, %d under 1 ms", len(gaps),
+                              gaps[len(gaps) // 2], gaps[len(gaps) * 95 // 100], gaps[-1], sum(g < 1 for g in gaps))
+                    gaps, report = [], now
                 if not self._saw_pen:
                     self._saw_pen = True
                     log.info("first pen event received")

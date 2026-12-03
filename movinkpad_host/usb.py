@@ -5,13 +5,16 @@ must equal the tablet's port. The device is picked by model and addressed by adb
 id, so its serial number is never read into a message or log.
 """
 
+import glob
 import logging
+import os
 import shutil
 import subprocess
 
 log = logging.getLogger(__name__)
 
 MODEL = "DTHA116"   # the MovinkPad 11 as adb reports it
+USB_ID = ("056a", "040b")   # the MovinkPad 11 with USB debugging on, as seen on one tablet
 TIMEOUT = 10        # adb can hang on a device that is waiting for the debugging prompt
 
 
@@ -21,6 +24,10 @@ class UsbError(Exception):
 
 class AdbTimeout(UsbError):
     """adb did not answer: the command may or may not have taken effect."""
+
+
+class NoAccess(UsbError):
+    """adb sees a USB device but says this user may not open it."""
 
 
 def _adb(*args):
@@ -59,10 +66,46 @@ def find_transport(listing):
     if len(found) > 1:
         raise UsbError("more than one MovinkPad on USB. Unplug all but one.")
     if no_access:
-        raise UsbError("a USB device is there but this user may not open it. Add a udev rule for the tablet (see the README).")
+        raise NoAccess("a USB device is there but this user may not open it. Add a udev rule for the tablet (see the README).")
     if waiting:
         raise UsbError("a USB device is waiting for you to allow USB debugging. Accept the prompt on the tablet.")
     raise UsbError("no MovinkPad found over USB. Plug in the cable and turn on USB debugging (see the README).")
+
+
+def _tablet_node_open():
+    """True if a MovinkPad USB device node is open to this user, so adb's "no permissions" is out of date."""
+    for vendor in glob.glob("/sys/bus/usb/devices/*/idVendor"):
+        dev = os.path.dirname(vendor)
+        try:
+            ids = tuple(open(os.path.join(dev, f)).read().strip() for f in ("idVendor", "idProduct"))
+            node = "/dev/bus/usb/%03d/%03d" % tuple(int(open(os.path.join(dev, f)).read()) for f in ("busnum", "devnum"))
+        except (OSError, ValueError):
+            continue
+        if ids == USB_ID and os.access(node, os.R_OK | os.W_OK):
+            return True
+    return False
+
+
+def _transport():
+    """find_transport on a fresh listing; restarts adb once if it reports no access."""
+    try:
+        return find_transport(_adb("devices", "-l"))
+    except NoAccess:   # after a replug adb can keep an old "no permissions" until it restarts
+        if not _tablet_node_open():
+            raise   # a real access problem, or another device: a restart would only drop other adb users
+        log.info("restarting adb: it reports no access to the tablet, but this user can open it (this drops other adb connections)")
+        _adb("kill-server")
+        return find_transport(_adb("devices", "-l"))
+
+
+def detect():
+    """True if one MovinkPad is on USB with debugging allowed; otherwise logs why not and returns False."""
+    try:
+        _transport()
+        return True
+    except UsbError as e:
+        log.info("not using USB: %s", e)
+        return False
 
 
 def _forwarded(listing, spec):
@@ -81,7 +124,7 @@ class Forwards:
         self.ports, self._tid, self._serial, self._made = ports, None, None, []
 
     def open(self):
-        self._tid, self._serial = find_transport(_adb("devices", "-l"))
+        self._tid, self._serial = _transport()
         existing = _adb("forward", "--list")
         try:
             for port in self.ports:

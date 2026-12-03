@@ -59,16 +59,16 @@ def edge_trim(text):
 def parse_args(argv):
     ap = argparse.ArgumentParser(prog="movinkpad-host", description="Use a Wacom MovinkPad as a pen display (Instant Pen Display mode).")
     ap.add_argument("--ip", help="tablet IP address (asked for if missing)")
-    ap.add_argument("--usb", action="store_true", help="connect over the USB cable: forwards the tablet's ports with adb (needs USB debugging on the tablet)")
+    ap.add_argument("--usb", action="store_true", help="connect over the USB cable: forwards the tablet's ports with adb (needs USB debugging on the tablet); picked by itself when the tablet is on USB and no --ip is given")
     ap.add_argument("--output", metavar="NAME", help="screen to turn on for the session and off after it, e.g. HDMI-A-1 (COSMIC only)")
     ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
     ap.add_argument("--source", choices=("portal", "test"), default="portal", help="screen to send: your desktop through the portal, or a test pattern")
     ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")
     ap.add_argument("--fit", choices=("fill", "letterbox"), default="fill", help="fill: stretch the screen to the tablet edge to edge (default); letterbox: keep its shape, add black bars")
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
-    ap.add_argument("--bitrate", type=bitrate, default=12000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 12000)")
+    ap.add_argument("--bitrate", type=bitrate, default=10000, metavar="KBPS", help="video bitrate in kbit/s, 500 to 100000 (default 10000)")
     ap.add_argument("--edge-trim", type=edge_trim, default=0.8, metavar="PERCENT", help="pen only: the picture ends this many percent inside the pen range at each edge (default 0.8, 0 to turn off)")
-    ap.add_argument("--fps", type=int, choices=(15, 20, 30, 60, 90), default=30, help="frames per second sent to the tablet (default 30); 60 is smoother but the tablet decodes in software")
+    ap.add_argument("--fps", type=int, choices=(15, 20, 30, 60, 90), help="frames per second sent to the tablet (default 90 over USB, 60 over Wi-Fi; set the tablet screen to 90 Hz for 90)")
     ap.add_argument("--cursor", choices=("embedded", "hidden"), default="embedded", help="embedded: draw the mouse pointer into the picture (default); hidden: leave it out, the pen tip is the pointer")
     ap.add_argument("--side-buttons", choices=("forward", "off"), default="forward", help="forward: the pen side switches also click on the PC (default); off: they only drive the tablet's own sidebar")
     ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
@@ -109,7 +109,10 @@ def open_devices(pen_mapper, touch_mapper, side_buttons):
 
 
 async def amain(args, ip, code, source_size, pipewire):
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    for sig in (signal.SIGTERM, signal.SIGINT):   # cancel, so the finally below runs (asyncio.run did this for Ctrl+C)
+        asyncio.get_running_loop().add_signal_handler(sig, asyncio.current_task().cancel)
+    # debug: kill -USR1 <pid> prints where every task waits, to find a stuck shutdown
+    asyncio.get_running_loop().add_signal_handler(signal.SIGUSR1, lambda: [t.print_stack(file=sys.stderr) for t in asyncio.all_tasks()])
     ports = session.CABLE_PORTS if args.cable_attached or args.usb else session.WIFI_PORTS
     logging.info("source %dx%d, tablet canvas %dx%d", *source_size, *CANVAS)
     fd, node = pipewire if pipewire else (None, None)
@@ -144,6 +147,11 @@ def main(argv=None):
     cast = forwards = None
     turned_on = []
     try:
+        if not (args.usb or args.ip or args.cable_attached):
+            args.usb = usb.detect()
+        # measured December 2026: 90 holds over USB at 10 Mbit/s; Wi-Fi decodes slower on the tablet
+        args.fps = args.fps or (90 if args.usb else 60)
+        print("Link: %s, %d frames per second." % ("USB cable" if args.usb else "Wi-Fi", args.fps), file=sys.stderr)
         if args.usb:
             if args.ip:
                 raise ValueError("--usb and --ip do not go together: --usb always talks to the tablet through adb on this PC")
@@ -168,7 +176,12 @@ def main(argv=None):
         code = None if args.no_pair else ask_code()
         if not args.usb:   # 127.0.0.1 must not replace the saved Wi-Fi address
             save_last_ip(ip)
-        asyncio.run(amain(args, ip, code, source_size, pipewire))
+        # not asyncio.run: at exit it waits with no limit for every leftover task, and one stuck task once hung a stop
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(amain(args, ip, code, source_size, pipewire))
+        finally:
+            loop.close()
     except session.Disconnected as e:
         print("Disconnected: %s." % e)
     except (KeyboardInterrupt, asyncio.CancelledError, EOFError):

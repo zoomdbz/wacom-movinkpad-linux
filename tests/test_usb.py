@@ -24,6 +24,43 @@ class FindTransport(unittest.TestCase):
                 usb.find_transport(listing)
 
 
+class Detect(unittest.TestCase):
+    def test_restarts_adb_once_on_stale_no_access_then_uses_usb(self):
+        stale = "List of devices attached\nSERIAL1 no permissions (user in plugdev group) usb:1-9 transport_id:4\n"
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            return DEVICES if ("kill-server",) in calls else stale
+        with mock.patch.object(usb, "_adb", fake), mock.patch.object(usb, "_tablet_node_open", lambda: True):
+            self.assertTrue(usb.detect())
+        self.assertEqual(calls.count(("kill-server",)), 1)
+
+    def test_no_restart_when_the_tablet_itself_is_not_open_to_this_user(self):
+        stale = "List of devices attached\nSERIAL7 no permissions (user in plugdev group) usb:1-3 transport_id:4\n"   # e.g. a phone
+        calls = []
+
+        def fake(*args):
+            calls.append(args)
+            return stale
+        with mock.patch.object(usb, "_adb", fake), mock.patch.object(usb, "_tablet_node_open", lambda: False):
+            self.assertFalse(usb.detect())
+        self.assertNotIn(("kill-server",), calls)
+
+    def test_no_tablet_or_no_adb_means_wifi_without_restarting_adb(self):
+        for listing in ("List of devices attached\n\n", usb.UsbError("adb not found")):
+            calls = []
+
+            def fake(*args):
+                calls.append(args)
+                if isinstance(listing, Exception):
+                    raise listing
+                return listing
+            with mock.patch.object(usb, "_adb", fake):
+                self.assertFalse(usb.detect())
+            self.assertNotIn(("kill-server",), calls)
+
+
 class ForwardsCleanup(unittest.TestCase):
     def test_reuses_existing_and_removes_only_its_own(self):
         calls = []

@@ -128,8 +128,9 @@ pen_in_range = 16
 
 
 def make_session(tablet, feed, got, **kw):
+    kw.setdefault("idle_timeout", 2.0)   # the fake tablet is silent between steps; the real one sends frame counts 10 times a second
     return s.Session("127.0.0.1", feed, ports=tablet.ports, code=tablet.passcode, pairing_port=tablet.pairing_port,
-                     on_stylus=got.append, keepalive_interval=0.05, idle_timeout=2.0, **kw)
+                     on_stylus=got.append, keepalive_interval=0.05, **kw)
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
@@ -162,7 +163,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         await feed.start()
         try:
             with self.assertRaises(s.Disconnected):
-                await asyncio.wait_for(make_session(tablet, feed, []).run(), 20)
+                await asyncio.wait_for(make_session(tablet, feed, [], idle_timeout=15.0).run(), 25)
         finally:
             await feed.stop()
             await tablet.stop()

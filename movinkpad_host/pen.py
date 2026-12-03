@@ -193,6 +193,7 @@ class Devices:
         """touch_mapper None means no virtual touchscreen."""
         self._pen = self._touch = None
         self._was_down = False
+        self._last_flags = None
         try:
             self._pen_state = PenState(pen_mapper)
             self._pen = UInputDevice("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2],
@@ -208,6 +209,9 @@ class Devices:
             raise
 
     def stylus(self, s):
+        if s.flags != self._last_flags:   # for diagnosis: which flag each side button sets
+            log.debug("pen flags %#04x state %d", s.flags, s.state)
+            self._last_flags = s.flags
         down = bool(s.flags & TIP)
         if down and not self._was_down:   # for calibration: tap the corners and read the raw numbers
             log.debug("pen down at raw %d,%d -> screen %s", s.x, s.y, self._pen_state._map(s.x, s.y))

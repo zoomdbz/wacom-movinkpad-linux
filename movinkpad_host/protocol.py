@@ -79,6 +79,14 @@ def unpack_header(data, max_payload=MAX_CONTROL_PAYLOAD):
     return Header(msg_id, kind, seq, length, error)
 
 
+def parse_frame_queue_count(payload):
+    """The tablet's backlog report, about 10 per second: (frames received not yet decoded, frames waiting to render,
+    average receive latency ms, average decode latency ms)."""
+    if len(payload) != 16:
+        raise ProtocolError("FRAME_QUEUE_COUNT payload must be 16 bytes, got %d" % len(payload))
+    return struct.unpack("<4i", payload)
+
+
 def parse_connect_port(payload):
     """The tablet's CONNECT_PORT payload: (address, unused, port). The host ignores the address."""
     if len(payload) != 12:

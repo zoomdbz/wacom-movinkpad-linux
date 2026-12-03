@@ -7,6 +7,11 @@ from movinkpad_host import protocol as p
 class GoldenBytes(unittest.TestCase):
     """Bytes below were captured from a real tablet, or are the exact bytes it accepted from us."""
 
+    def test_frame_queue_count(self):
+        self.assertEqual(p.parse_frame_queue_count(bytes.fromhex("05000000010000001e0000000c000000")), (5, 1, 30, 12))
+        with self.assertRaises(p.ProtocolError):
+            p.parse_frame_queue_count(b"\x00" * 12)
+
     def test_connect_port_greeting(self):
         # tablet greeting payload: 127.0.0.1, 0, data port 54836
         self.assertEqual(p.parse_connect_port(bytes.fromhex("0100007f0000000034d60000")), 54836)

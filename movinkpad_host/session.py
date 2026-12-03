@@ -9,6 +9,7 @@ import asyncio
 import logging
 import socket
 import struct
+import time
 
 from . import protocol as p
 
@@ -67,6 +68,7 @@ class Session:
         self._seq = 0
         self._saw_pen = False
         self._saw_touch = False
+        self._last_queue_report = None
         self._tasks = set()
         self._result = None
         self._control = self._data = None   # (reader, writer)
@@ -188,8 +190,14 @@ class Session:
 
     async def _on_control(self, header, payload):
         msg = header.msg_id
-        if msg in (p.Msg.KEEP_ALIVE, p.Msg.FRAME_QUEUE_COUNT):
-            return   # the tablet echoes our keep-alive and counts frames about 10 times a second
+        if msg == p.Msg.KEEP_ALIVE:
+            return   # the tablet echoes our keep-alive
+        if msg == p.Msg.FRAME_QUEUE_COUNT:
+            report = p.parse_frame_queue_count(payload)
+            if report != self._last_queue_report:   # measurement only for now: the healthy baseline decides the pacing rule
+                log.debug("tablet queue: %d to decode, %d to render, %d ms receive, %d ms decode", *report)
+                self._last_queue_report = report
+            return
         if msg == p.Msg.STOP_DISPLAY:
             raise Disconnected("the tablet stopped the display")
         if header.kind == p.Kind.REQUEST and msg == p.Msg.START_DISPLAY:
@@ -228,6 +236,7 @@ class Session:
         self.feed.begin_streaming()
         log.info("streaming %dx%d", *self.canvas)
         writer, frame = self._data[1], 0
+        rate_start, rate_frames = time.monotonic(), 0
         while True:
             try:
                 picture = await asyncio.wait_for(self.feed.next(), self.idle_timeout)
@@ -236,6 +245,10 @@ class Session:
             writer.write(p.pack(p.Msg.SCREEN_EVENT, p.Kind.DATA, frame & 0xFFFFFFFF, p.screen_event_payload(picture.data)))
             await self._drain(writer)
             frame += 1
+            now = time.monotonic()
+            if now - rate_start >= 1.0:   # pictures per second actually written, for comparing Wi-Fi and cable
+                log.debug("sent %d pictures in %.1f s", frame - rate_frames, now - rate_start)
+                rate_start, rate_frames = now, frame
 
     # ---- data socket: pen and touch ----
 

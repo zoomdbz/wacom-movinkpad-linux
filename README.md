@@ -99,7 +99,7 @@ On COSMIC (needed, see cosmic-comp issue 2687): add one entry per device to `~/.
 ),
 ```
 
-Replace `DP-2` with the output you share. Both entries matter. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
+Replace `DP-2` with the output you share (`cosmic-randr list` shows the names). Connector names can change when you enable or disable a GPU, for example turning on the motherboard's integrated graphics: the kernel numbers connectors across all GPUs in the order the drivers load, so your monitor can move from `DP-2` to `DP-4`. After such a change, update `map_to_output` here (and anything else that names the old output). Both entries matter. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
 
 On other desktops: GNOME and KDE map new tablets to a screen in their own settings (GNOME Settings, Wacom Tablet; KDE System Settings, Drawing Tablet). That has not been tested with this host.
 

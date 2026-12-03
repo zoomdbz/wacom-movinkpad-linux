@@ -90,7 +90,7 @@ The cable is steadier and faster than Wi-Fi. `movinkpad-host --usb` sets it up: 
 
 ### Show the tablet screen only while in use
 
-`--output NAME` (COSMIC only) turns that screen on before the share dialog and off when the session ends, using `cosmic-randr`, no root needed. It only turns off a screen it turned on itself. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
+`--output NAME` (COSMIC only) turns that screen on before the share dialog and off when the session ends, using `cosmic-randr`, no root needed. It only turns off a screen it turned on itself. **Warning:** on a two-GPU setup (a forced virtual screen on the Intel iGPU while COSMIC renders on NVIDIA), switching that screen off and back on hung COSMIC's display settings and froze the desktop until a reboot (Pop!_OS 24.04, December 2026). Do not use `--output` with such a screen; leave it on. Not seen with a screen on the GPU that renders the desktop, but not tested there either. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
 
 `movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
 

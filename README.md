@@ -120,7 +120,7 @@ These come from the tablet app (Instant Pen Display), not from this host. They w
 
 **Keyboard**
 - The tablet has **no on-screen keyboard** in this mode. Use an on-screen keyboard on the PC and tap it with pen or finger. Not tested on COSMIC.
-- The sidebar modifier toggles (Ctrl, Shift, Alt, Win) send keyboard messages to the PC. **The host does not act on them yet.** Their message layout has not been captured.
+- The sidebar has Ctrl, Shift and Alt toggles. The app code sends them as keyboard messages, but in three debug runs with the toggles pressed the host received no keyboard message on either socket, and the tablet log shows no send. Found no evidence they reach this host, so the host does nothing with them. Use a PC keyboard or an on-screen keyboard for modifiers.
 
 **Finger touch**
 - Up to 10 fingers are forwarded to the PC as a virtual touchscreen. Single taps work. Multi-finger touch and gestures are not tested. What a gesture does is up to your desktop and apps, not this host. The app's own pinch-zoom and pan code is switched off in this build.

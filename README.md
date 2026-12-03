@@ -8,15 +8,16 @@ Not affiliated with or endorsed by Wacom. Wacom and MovinkPad are trademarks of 
 
 ## Status
 
-Version 0.1. What has been checked, and how:
+Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been checked, and how:
 
 | Part | State |
 |---|---|
-| Pairing, handshake, keep-alive, video to the tablet, pen events from the tablet | Works against a real tablet over Wi-Fi (prototype), and against a fake tablet in the test suite (this host) |
-| H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) and picture splitting | Tested with real encoder output from all three |
-| Virtual pen device (`/dev/uinput`) | Device is created and the kernel accepts events; cursor movement on a desktop is not yet confirmed |
-| Desktop capture through the portal | Written; first live run pending |
-| Touch | Written, off by default: touch events were never seen on a real tablet |
+| Pairing, handshake, keep-alive, video to the tablet | Works against a real tablet over Wi-Fi |
+| Desktop capture through the portal (COSMIC, PipeWire) | Works: the shared screen shows on the tablet |
+| Pen: position, hover, tip | Works on COSMIC after the output mapping below; position is close, small errors remain |
+| Touch (on by default, `--no-touch` to disable) | Works on a real tablet (single finger tested); multi-finger not tested |
+| H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
+| Pen pressure, tilt, eraser, barrel buttons | Written and unit tested; not checked on a desktop yet |
 | USB cable link | Port pair known; a full cabled session is not tested |
 | Extended desktop (tablet as a second monitor) | Not built. The tablet mirrors one screen |
 
@@ -79,6 +80,8 @@ If `/dev/uinput` does not exist: `sudo modprobe uinput`.
 
 `movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
 
+The pen reaches the picture's edges about 0.8% inside its full range on the tablet we measured. `--edge-trim` corrects that (percent, pen only; default 0.8). If your pen is a bit low at the top and high at the bottom, raise it; if it overshoots the edges, lower it or use 0.
+
 ### Map the pen and touch to your screen
 
 Each virtual device covers a whole output. Some compositors drop tablet input until the device is mapped to one. Without the mapping the host runs, the tablet shows your screen, and the cursor does not move.
@@ -96,7 +99,7 @@ On COSMIC (needed, see cosmic-comp issue 2687): add one entry per device to `~/.
 ),
 ```
 
-Replace `DP-2` with the output you share. The entry for `MovinkPad Touch` matters only with `--touch`. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
+Replace `DP-2` with the output you share. The entry for `MovinkPad Touch` matters unless you start with `--no-touch`. Start the host first, since the devices exist only while a session runs. A restart of the host may be needed after the first edit.
 
 On other desktops: GNOME and KDE map new tablets to a screen in their own settings (GNOME Settings, Wacom Tablet; KDE System Settings, Drawing Tablet). That has not been tested with this host.
 

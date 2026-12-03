@@ -32,6 +32,16 @@ class Letterbox(unittest.TestCase):
         self.assertEqual(m(12345, 23456), (12345, 23456))
 
 
+class Trim(unittest.TestCase):
+    def test_trim_stretches_the_inner_range_to_the_edges_and_keeps_the_center(self):
+        m = pen.Mapper(CANVAS, CANVAS, trim=0.01)
+        edge = round(0.01 * pen.RAW_MAX)
+        self.assertEqual(m(edge, edge), (0, 0))
+        self.assertEqual(m(pen.RAW_MAX - edge, pen.RAW_MAX - edge), (pen.OUT_MAX, pen.OUT_MAX))
+        self.assertEqual(m(16383, 16383), (16383, 16383))
+        self.assertEqual(m(0, 0), (0, 0))   # outside the picture clamps
+
+
 class PenEvents(unittest.TestCase):
     def setUp(self):
         self.state = pen.PenState(pen.Mapper(CANVAS, CANVAS))
@@ -79,7 +89,7 @@ class Uinput(unittest.TestCase):
 
     @unittest.skipUnless(os.access("/dev/uinput", os.W_OK), "needs write access to /dev/uinput")
     def test_real_device_accepts_whole_events(self):
-        dev = pen.Devices(pen.Mapper(CANVAS, CANVAS), touch=True)   # emit() raises on a short write
+        dev = pen.Devices(pen.Mapper(CANVAS, CANVAS), pen.Mapper(CANVAS, CANVAS))   # emit() raises on a short write
         try:
             dev.stylus(hover())
             dev.stylus(down())

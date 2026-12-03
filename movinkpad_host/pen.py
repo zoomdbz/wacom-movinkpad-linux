@@ -48,16 +48,20 @@ class Mapper:
     Positions on the black bars clamp to the picture edge.
     """
 
-    def __init__(self, source, canvas, raw_max=RAW_MAX, out_max=OUT_MAX):
+    def __init__(self, source, canvas, raw_max=RAW_MAX, out_max=OUT_MAX, trim=0.0):
+        """trim: fraction of the raw range at each edge that the picture does not reach (measured on one tablet, about 0.008)."""
         (sw, sh), (cw, ch) = source, canvas
+        self._trim = trim
         scale = min(cw / sw, ch / sh)
         self._w, self._h = sw * scale, sh * scale
         self._ox, self._oy = (cw - self._w) / 2, (ch - self._h) / 2
         self._cw, self._ch, self._raw, self._out = cw, ch, raw_max, out_max
 
     def __call__(self, x, y):
-        u = (x / self._raw * self._cw - self._ox) / self._w
-        v = (y / self._raw * self._ch - self._oy) / self._h
+        t = self._trim
+        nx, ny = (x / self._raw - t) / (1 - 2 * t), (y / self._raw - t) / (1 - 2 * t)
+        u = (nx * self._cw - self._ox) / self._w
+        v = (ny * self._ch - self._oy) / self._h
         return round(min(max(u, 0.0), 1.0) * self._out), round(min(max(v, 0.0), 1.0) * self._out)
 
 
@@ -185,16 +189,17 @@ class UInputDevice:
 class Devices:
     """The virtual pen, and optionally the virtual touchscreen, plus the state machines that feed them."""
 
-    def __init__(self, mapper, touch=False):
+    def __init__(self, pen_mapper, touch_mapper=None):
+        """touch_mapper None means no virtual touchscreen."""
         self._pen = self._touch = None
         self._was_down = False
         try:
-            self._pen_state = PenState(mapper)
+            self._pen_state = PenState(pen_mapper)
             self._pen = UInputDevice("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2],
                                      [(ABS_X, 0, OUT_MAX, 100), (ABS_Y, 0, OUT_MAX, 100), (ABS_PRESSURE, 0, PRESSURE_MAX, 0),
                                       (ABS_TILT_X, -TILT_MAX, TILT_MAX, TILT_RES), (ABS_TILT_Y, -TILT_MAX, TILT_MAX, TILT_RES)])
-            if touch:
-                self._touch_state = TouchState(mapper)
+            if touch_mapper:
+                self._touch_state = TouchState(touch_mapper)
                 self._touch = UInputDevice("MovinkPad Touch", [BTN_TOUCH],
                                            [(ABS_MT_SLOT, 0, MAX_CONTACTS - 1, 0), (ABS_MT_TRACKING_ID, 0, 65535, 0),
                                             (ABS_MT_POSITION_X, 0, OUT_MAX, 100), (ABS_MT_POSITION_Y, 0, OUT_MAX, 100)])

@@ -257,3 +257,5 @@ class Session:
                     log.info("first touch event received")
                 if self.on_touch:
                     self.on_touch(contacts)
+            else:   # e.g. the sidebar modifier keys (id 103): not handled yet, shown so the layout can be captured
+                log.debug("unhandled data message id %d, %d bytes: %s", header.msg_id, header.length, payload[:32].hex())

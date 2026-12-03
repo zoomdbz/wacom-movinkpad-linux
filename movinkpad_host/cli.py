@@ -8,6 +8,7 @@ import logging
 import os
 import signal
 import sys
+import tempfile
 
 from . import __version__, protocol, session, video
 from .pen import Devices, Mapper
@@ -31,11 +32,14 @@ def read_last_ip():
 
 def save_last_ip(ip):
     os.makedirs(config_dir(), mode=0o700, exist_ok=True)
-    tmp = os.path.join(config_dir(), "last-ip.%d.tmp" % os.getpid())
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(ip + "\n")
-    os.replace(tmp, os.path.join(config_dir(), "last-ip"))   # replaces a symlink itself, never follows it
+    fd, tmp = tempfile.mkstemp(dir=config_dir(), prefix="last-ip.")   # unique name, mode 0600
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(ip + "\n")
+        os.replace(tmp, os.path.join(config_dir(), "last-ip"))   # replaces a symlink itself, never follows it
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def bitrate(text):
@@ -105,7 +109,7 @@ async def amain(args, ip, code, source_size, pipewire):
     ports = session.CABLE_PORTS if args.cable_attached else session.WIFI_PORTS
     logging.info("source %dx%d, tablet canvas %dx%d", *source_size, *CANVAS)
     fd, node = pipewire if pipewire else (None, None)
-    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder), fd, node, source_size, args.fit)
+    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder, CANVAS), fd, node, source_size, args.fit)
     feed = video.VideoFeed(pipeline, pass_fds=[fd] if fd is not None else [])
     # pen positions follow the picture: identical to the tablet when it is stretched, shifted by the bars when letterboxed
     shape = source_size if args.fit == "letterbox" else CANVAS
@@ -116,9 +120,11 @@ async def amain(args, ip, code, source_size, pipewire):
                               on_stylus=devices.stylus, on_touch=devices.contacts).run()
     finally:
         try:
-            devices.release_all()   # let go of any held pen tool or finger before the devices go away
+            try:
+                devices.release_all()   # let go of any held pen tool or finger before the devices go away
+            finally:
+                devices.close()
         finally:
-            devices.close()
             await feed.stop()
 
 

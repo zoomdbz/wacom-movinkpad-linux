@@ -61,6 +61,17 @@ class Debounce(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn((pen.EV_KEY, pen.BTN_TOOL_PEN, 0), fake.events)
         self.assertIn((pen.EV_KEY, pen.BTN_STYLUS2, 1), fake.events)
 
+    async def test_closed_devices_ignore_late_events_and_cancel_the_timer(self):
+        dev, fake = self.make()
+        dev.stylus(hover())
+        dev.stylus(hover(flags=0))     # arms the release timer
+        dev.close()
+        n = len(fake.events)
+        dev.stylus(hover())            # late event after close
+        dev.stylus(hover(flags=0))
+        await asyncio.sleep(pen.PROXIMITY_GRACE * 2)
+        self.assertEqual(len(fake.events), n)
+
     async def test_flags_zero_that_lasts_releases_the_tool(self):
         dev, fake = self.make()
         dev.stylus(hover())

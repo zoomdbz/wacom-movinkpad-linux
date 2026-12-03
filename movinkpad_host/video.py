@@ -128,9 +128,9 @@ def _encoder(name, kbps):
     raise VideoError("unknown encoder %r" % name)
 
 
-def _encoder_works(name):
-    """Encode three small frames. The element can exist and still fail to load (driver, GPU)."""
-    args = (["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=3", "!", "video/x-raw,width=640,height=480,framerate=30/1",
+def _encoder_works(name, size):
+    """Encode three frames at the real size. The element can exist and still fail to load (driver, GPU) or reject the size."""
+    args = (["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=3", "!", "video/x-raw,width=%d,height=%d,framerate=30/1" % size,
              "!", "videoconvert", "!"] + _encoder(name, 1000) + ["!", "fakesink"])
     try:
         return subprocess.run(args, capture_output=True, timeout=15, stdin=subprocess.DEVNULL).returncode == 0
@@ -138,11 +138,17 @@ def _encoder_works(name):
         return False
 
 
-def find_encoder(wanted="auto"):
+def _element_exists(element):
+    try:
+        return subprocess.run(["gst-inspect-1.0", "--exists", element], capture_output=True, timeout=15).returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+
+
+def find_encoder(wanted="auto", size=(640, 480)):
     names = ENCODER_ORDER if wanted == "auto" else (wanted,)
     for name in names:
-        element = _encoder(name, 1)[0]
-        if subprocess.run(["gst-inspect-1.0", "--exists", element], capture_output=True).returncode == 0 and _encoder_works(name):
+        if _element_exists(_encoder(name, 1)[0]) and _encoder_works(name, size):
             return name
     raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad (openh264enc and the NVIDIA encoder) or gstreamer1.0-plugins-ugly (x264enc)" % ", ".join(names))
 
@@ -264,18 +270,27 @@ class VideoFeed:
             os.killpg(proc.pid, signal.SIGTERM)   # sent before the first await, so a second cancel cannot skip it
         except ProcessLookupError:
             pass
-        for sig in (signal.SIGTERM, signal.SIGKILL):   # the group, even if gst-launch itself already exited
-            try:
-                os.killpg(proc.pid, sig)
-                await asyncio.wait_for(proc.wait(), 2.0)
-                if sig == signal.SIGTERM:
-                    await asyncio.sleep(0.2)
-                    os.killpg(proc.pid, 0)   # raises if the group is gone
-            except ProcessLookupError:
-                break
-            except asyncio.TimeoutError:
-                continue
-        self._proc = None
-        for task in self._reader:
-            task.cancel()
-        await asyncio.gather(*self._reader, return_exceptions=True)
+        done = False
+        try:
+            for sig in (signal.SIGTERM, signal.SIGKILL):   # the group, even if gst-launch itself already exited
+                try:
+                    os.killpg(proc.pid, sig)
+                    await asyncio.wait_for(proc.wait(), 2.0)
+                    if sig == signal.SIGTERM:
+                        await asyncio.sleep(0.2)
+                        os.killpg(proc.pid, 0)   # raises if the group is gone
+                except ProcessLookupError:
+                    break
+                except asyncio.TimeoutError:
+                    continue
+            done = True
+        finally:
+            if not done:   # cancelled mid-way: make sure nothing of the group survives
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            self._proc = None
+            for task in self._reader:
+                task.cancel()
+            await asyncio.gather(*self._reader, return_exceptions=True)

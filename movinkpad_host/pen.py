@@ -221,6 +221,8 @@ class Devices:
             raise
 
     def stylus(self, s):
+        if self._pen is None:   # closed: a late event must not touch the device or arm the timer
+            return
         if s.flags != self._last_flags:   # for diagnosis: which flag each side button sets
             log.debug("pen flags %#04x state %d", s.flags, s.state)
             self._last_flags = s.flags
@@ -264,6 +266,7 @@ class Devices:
             self._touch.emit(self._touch_state.release())
 
     def close(self):
+        self._cancel_release()
         for dev in (self._pen, self._touch):
             if dev:
                 dev.close()

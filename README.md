@@ -105,17 +105,45 @@ On other desktops: GNOME and KDE map new tablets to a screen in their own settin
 
 The tablet screen is 2200 x 1440 (3:2). If the shared screen has another shape (a 16:9 monitor, say), `--fit fill` (the default) stretches it edge to edge, so shapes look about 14% narrower; pen and touch map one to one. `--fit letterbox` keeps the shape and adds black bars; pen positions are then mapped through the bars. An extended display at the tablet's own size needs no fitting.
 
-## The tablet's own controls
+## The tablet's own controls and known limits
 
-These come from the tablet app (Instant Pen Display), not from this host. What we found on one MovinkPad 11:
+These come from the tablet app (Instant Pen Display), not from this host. They were found on one MovinkPad 11 and are marked by how well they are checked.
 
-- **Sidebar** (left edge: Ctrl, Shift, Alt, Win or Cmd, and Disconnect). It slides away 5 seconds after you last use it. **Press any of the three pen side buttons to bring it back.** A swipe from the left edge did not work in our tests.
-- **Disconnect** ends the session. The host exits cleanly when the tablet closes the link.
-- **No on-screen keyboard** exists in this mode. Use an on-screen keyboard on the PC (it appears on the shared screen, and you tap it with the pen or finger). Not tested with a specific keyboard app yet.
-- **Ctrl, Shift and Alt buttons**: the tablet sends these to the PC as keyboard events. The host does not handle them yet.
-- **Pen side buttons** also reach the PC as pen buttons (right-click and others), so pressing one can both open the sidebar and click on your screen. Start with `--side-buttons off` if you want them to drive only the sidebar.
-- **Wi-Fi**: works over your home network, so you can use the tablet around the house. Both devices must be on the same network. Keep the Wi-Fi signal strong for steady video.
-- **Rotation**: the host sends a fixed 2200 x 1440 landscape picture. Lock the tablet to landscape.
+**Sidebar** (Ctrl, Shift, Alt, Win or Cmd, Disconnect). It slides away 5 seconds after use.
+- **Open it with any of the three pen side buttons.** Tested, works.
+- **A swipe from the left edge does not work**, with finger touch on or with `--no-touch`. Tested both ways. The app's touch layer takes every finger touch and the swipe never reaches the sidebar. The app has a "stylus only" mode that would let it through, but nothing in the app turns it on and the host cannot. Use the pen buttons.
+- Android Back opens it too, per the app code. Not tested.
+
+**Pen side buttons**
+- The three switches arrive as buttons 2, 32 and 64, and each press is surrounded by a brief "pen out of range" report. The host ignores that flicker (0.12 s grace), so the cursor does not vanish.
+- By default they also act as pen buttons on the PC (stylus buttons 1 to 3), so a press can open the sidebar and also click on your screen. Use `--side-buttons off` if you only want the sidebar.
+
+**Keyboard**
+- The tablet has **no on-screen keyboard** in this mode. Use an on-screen keyboard on the PC and tap it with pen or finger. Not tested on COSMIC.
+- The sidebar modifier toggles (Ctrl, Shift, Alt, Win) send keyboard messages to the PC. **The host does not act on them yet.** Their message layout has not been captured.
+
+**Finger touch**
+- Up to 10 fingers are forwarded to the PC as a virtual touchscreen. Single taps work. Multi-finger touch and gestures are not tested. What a gesture does is up to your desktop and apps, not this host. The app's own pinch-zoom and pan code is switched off in this build.
+- `--no-touch` makes the host ignore fingers (pen only on the PC). The tablet app still receives them, so it does not unlock the sidebar swipe.
+
+**Tablet power and sleep**
+- Pressing the tablet's own power button, or letting its screen time out, pauses the app and ends the session. Start the host again and enter a new passcode. Keep the tablet awake while you work.
+
+**Rotation and size**
+- The host sends a fixed landscape picture (2200 x 1440 here). When the tablet rotates, the app crops the picture instead of resizing it, and the host is not told. Lock the tablet to landscape.
+- The picture adapts to any shared screen size, so 1080p and 2K both work.
+
+**Screen and mapping**
+- The share dialog picks one monitor. This is a copy of that monitor, not an extra screen. A separate extended display is not built.
+- The pen and touch must be mapped to that monitor in your desktop settings (see the COSMIC section).
+- The pen edge is trimmed 0.8 percent by default (`--edge-trim`) because the tablet reports a slightly inset range. This was measured on one tablet.
+
+**Network**
+- Wi-Fi works anywhere on the same network, so you can use it around the house. A weak signal means stutter. The link is not encrypted; use a network you trust.
+- The USB cable link is not tested.
+
+**Video encoders**
+- `--encoder auto` tries NVIDIA, then x264, then OpenH264, and skips any that exists but fails a short test encode.
 
 ## Troubleshooting
 

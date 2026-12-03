@@ -10,7 +10,7 @@ import signal
 import sys
 import tempfile
 
-from . import __version__, protocol, session, video
+from . import __version__, display, protocol, session, usb, video
 from .pen import Devices, Mapper
 
 CANVAS = (2200, 1440)   # the tablet's own screen size; the tablet dictates it in the handshake
@@ -59,6 +59,8 @@ def edge_trim(text):
 def parse_args(argv):
     ap = argparse.ArgumentParser(prog="movinkpad-host", description="Use a Wacom MovinkPad as a pen display (Instant Pen Display mode).")
     ap.add_argument("--ip", help="tablet IP address (asked for if missing)")
+    ap.add_argument("--usb", action="store_true", help="connect over the USB cable: forwards the tablet's ports with adb (needs USB debugging on the tablet)")
+    ap.add_argument("--output", metavar="NAME", help="screen to turn on for the session and off after it, e.g. HDMI-A-1 (COSMIC only)")
     ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
     ap.add_argument("--source", choices=("portal", "test"), default="portal", help="screen to send: your desktop through the portal, or a test pattern")
     ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")
@@ -108,7 +110,7 @@ def open_devices(pen_mapper, touch_mapper, side_buttons):
 
 async def amain(args, ip, code, source_size, pipewire):
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
-    ports = session.CABLE_PORTS if args.cable_attached else session.WIFI_PORTS
+    ports = session.CABLE_PORTS if args.cable_attached or args.usb else session.WIFI_PORTS
     logging.info("source %dx%d, tablet canvas %dx%d", *source_size, *CANVAS)
     fd, node = pipewire if pipewire else (None, None)
     pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder, CANVAS), fd, node, source_size, args.fit, args.fps)
@@ -136,9 +138,22 @@ def main(argv=None):
     if os.geteuid() == 0:
         sys.exit("Do not run this as root. Give your user access to /dev/uinput instead (see the README).")
     print(CLEARTEXT_WARNING, file=sys.stderr)
-    cast = None
+    # until asyncio takes over SIGTERM, make it unwind through the finally below (forwards, screen)
+    stop = lambda *_: sys.exit("Stopped.")
+    signal.signal(signal.SIGTERM, stop)
+    cast = forwards = None
+    turned_on = []
     try:
-        ip = ask_ip(args.ip)
+        if args.usb:
+            if args.ip:
+                raise ValueError("--usb and --ip do not go together: --usb always talks to the tablet through adb on this PC")
+            forwards = usb.Forwards((session.PAIRING_PORT,) + session.CABLE_PORTS)
+            forwards.open()
+            ip = "127.0.0.1"
+        else:
+            ip = ask_ip(args.ip)
+        if args.output:
+            display.enable(args.output, on_change=lambda: turned_on.append(args.output))
         source_size = parse_size(args.source_size) if args.source_size else None
         pipewire = None
         if args.source == "test":
@@ -151,7 +166,8 @@ def main(argv=None):
             if source_size is None:
                 sys.exit("The portal did not report the screen size. Pass --source-size WxH.")
         code = None if args.no_pair else ask_code()
-        save_last_ip(ip)
+        if not args.usb:   # 127.0.0.1 must not replace the saved Wi-Fi address
+            save_last_ip(ip)
         asyncio.run(amain(args, ip, code, source_size, pipewire))
     except session.Disconnected as e:
         print("Disconnected: %s." % e)
@@ -159,12 +175,27 @@ def main(argv=None):
         print("Stopped.")
     except ValueError as e:
         sys.exit("Bad input: %s" % e)
-    except (session.SessionError, protocol.ProtocolError, video.VideoError, OSError) as e:
+    except (session.SessionError, protocol.ProtocolError, video.VideoError, usb.UsbError, display.DisplayError, OSError) as e:
         sys.exit("Error: %s" % e)
     except Exception as e:
         if type(e).__name__ == "PortalError":
             sys.exit("Error: %s" % e)
         raise
     finally:
-        if cast:
-            cast.close()
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)   # a second stop must not cut cleanup short; each step has a timeout
+        try:
+            if cast:
+                cast.close()
+        finally:
+            try:
+                for name in turned_on:   # only a screen this run turned on, after the capture is closed
+                    try:
+                        display.disable(name)
+                    except display.DisplayError as e:
+                        print("Could not turn off %s: %s" % (name, e), file=sys.stderr)
+            finally:
+                if forwards:
+                    try:
+                        forwards.close()
+                    except usb.UsbError as e:
+                        print("Warning: %s" % e, file=sys.stderr)

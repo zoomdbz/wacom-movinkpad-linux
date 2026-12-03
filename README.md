@@ -78,6 +78,20 @@ If `/dev/uinput` does not exist: `sudo modprobe uinput`.
 3. Enter the tablet's address, pick the screen in the share dialog, then type the passcode shown on the tablet. The code changes every 30 seconds; type it right away.
 4. Press Ctrl+C to stop. The virtual devices are removed.
 
+### Over the USB cable
+
+The cable is steadier and faster than Wi-Fi. `movinkpad-host --usb` sets it up: it finds the tablet with `adb`, forwards ports 50110, 54112 and 54836 from this PC to the same ports on the tablet, connects to `127.0.0.1`, and removes the forwards it made when it stops.
+
+- Needs `adb` (Android platform-tools) on your PATH and **USB debugging** on the tablet (Settings, About tablet, tap Build number seven times, then Developer options, USB debugging). Accept the prompt on the tablet the first time.
+- If adb says the device has no permissions, your user needs a udev rule for the tablet.
+- `--usb` does not save `127.0.0.1` as the tablet address, so your Wi-Fi address stays.
+- Unplug the cable for Wi-Fi: while it is plugged in, the tablet only listens on the cable ports.
+- Caveat: adb does not record who made a port forward. If adb stops answering while the host creates a forward, the host keeps it only if it can confirm the forward is there; otherwise it says so and leaves it (check with `adb forward --list`). If another adb tool creates the identical forward at that same moment, the host may remove that one at exit. Not seen in testing.
+
+### Show the tablet screen only while in use
+
+`--output NAME` (COSMIC only) turns that screen on before the share dialog and off when the session ends, using `cosmic-randr`, no root needed. It only turns off a screen it turned on itself. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
+
 `movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
 
 The pen reaches the picture's edges about 0.8% inside its full range on the tablet we measured. `--edge-trim` corrects that (percent, pen only; default 0.8). If your pen is a bit low at the top and high at the bottom, raise it; if it overshoots the edges, lower it or use 0.

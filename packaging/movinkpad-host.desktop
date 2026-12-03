@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MovinkPad Host
+GenericName=Pen display host
+Comment=Use a MovinkPad tablet as a pen display (Instant Pen Display mode)
+Exec=movinkpad-host
+Icon=movinkpad-host
+Terminal=true
+Categories=Graphics;
+Keywords=pen;tablet;display;movinkpad;

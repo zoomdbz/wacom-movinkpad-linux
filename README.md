@@ -1,18 +1,125 @@
-# MovinkPad Linux host (work in progress)
+# MovinkPad Host
 
-An open-source Linux host for the Wacom MovinkPad 11 "Instant Pen Display" mode, so the tablet can act as a pen display for a Linux desktop. MIT licensed.
+<img src="packaging/movinkpad-host.svg" align="right" width="96" alt="">
 
-Status: the protocol is documented and a test sender has shown video on a real tablet over Wi-Fi. The real host (screen capture, pen input through uinput) is not written yet.
+Use a Wacom MovinkPad 11 as a pen display on Linux. The tablet's "Instant Pen Display" mode needs a host program on the computer. Wacom ships hosts for Windows and macOS only. This is an independent, open-source host for Linux, written from our own observations of our own tablet. MIT licensed.
 
-## Contents
+Not affiliated with or endorsed by Wacom. Wacom and MovinkPad are trademarks of their owner.
 
-- `docs/protocol.md`: the wire protocol, written from our own observations of our own device. The host is built from this file only.
-- `tools/probe_video.py`: a prototype that pairs, runs the handshake, answers the tablet and sends a test video stream. Usage: `python3 -I probe_video.py <tablet ip> <6-digit code shown on the tablet>`. It needs `tools/vid/test.h264`, made by `tools/make_test_stream.sh` (needs GStreamer with openh264 or nvh264enc).
+## Status
+
+Version 0.1. What has been checked, and how:
+
+| Part | State |
+|---|---|
+| Pairing, handshake, keep-alive, video to the tablet, pen events from the tablet | Works against a real tablet over Wi-Fi (prototype), and against a fake tablet in the test suite (this host) |
+| H.264 encoding (`nvcudah264enc`, `openh264enc`) and picture splitting | Tested with real encoder output |
+| Virtual pen device (`/dev/uinput`) | Device is created and the kernel accepts events; cursor movement on a desktop is not yet confirmed |
+| Desktop capture through the portal | Written; first live run pending |
+| Touch | Written, off by default: touch events were never seen on a real tablet |
+| USB cable link | Port pair known; a full cabled session is not tested |
+| Extended desktop (tablet as a second monitor) | Not built. The tablet mirrors one screen |
+
+The wire protocol is in [docs/protocol.md](docs/protocol.md), the design in [docs/design.md](docs/design.md).
+
+## Requirements
+
+- Linux with Python 3.11 or newer (standard library only)
+- GStreamer 1.x command line tools with an H.264 encoder: `gst-launch-1.0` plus `nvcudah264enc` (NVIDIA) or `openh264enc` (`gstreamer1.0-plugins-bad`), and `gstreamer1.0-pipewire` for the screen source
+- PyGObject for the screen-share dialog: `sudo apt install python3-gi`
+- A Wayland desktop with `xdg-desktop-portal` and a ScreenCast backend (COSMIC, GNOME, KDE), and PipeWire
+- Write access to `/dev/uinput` for your user (see Permissions)
+- The tablet and the computer on the same network you trust
+
+## Install
+
+```sh
+sudo mkdir -p /opt/wacom
+sudo chown "$USER": /opt/wacom
+git clone https://github.com/zoomdbz/wacom-movinkpad-linux.git /opt/wacom
+sudo ln -s /opt/wacom/bin/movinkpad-host /usr/local/bin/movinkpad-host
+```
+
+The launcher script follows its own symlink, so the package is found from `/usr/local/bin`. Nothing is installed with pip.
+
+Optional, a clickable launcher with an icon (user scope, no sudo):
+
+```sh
+install -Dm644 /opt/wacom/packaging/movinkpad-host.svg ~/.local/share/icons/hicolor/scalable/apps/movinkpad-host.svg
+install -Dm644 /opt/wacom/packaging/movinkpad-host.desktop ~/.local/share/applications/movinkpad-host.desktop
+```
+
+The launcher opens a terminal because the passcode is typed there, never put on a command line. If your desktop ignores `Terminal=true`, edit `Exec=` in your copy to start your terminal with the command, for example `Exec=cosmic-term -e movinkpad-host`.
+
+The icon is original artwork. The Wacom logo is a trademark and is not part of this project; to use it on your own machine, point `Icon=` in your copy of the launcher at a file you have.
+
+## Permissions
+
+The host never needs root and refuses to run as root. It needs to create virtual input devices, which means write access to `/dev/uinput`. Most desktop distributions already give the logged-in user that through a `uaccess` udev rule. Check:
+
+```sh
+getfacl /dev/uinput
+```
+
+If your user is not listed, add one scoped rule and reload. Do not make the device world-writable.
+
+```sh
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/70-uinput.rules
+sudo udevadm control --reload && sudo udevadm trigger --name-match=uinput
+```
+
+If `/dev/uinput` does not exist: `sudo modprobe uinput`.
+
+## Use
+
+1. On the tablet, open Instant Pen Display mode and wait for the passcode screen. Note the tablet's IP address (its Wi-Fi settings or your router's client list show it).
+2. Run `movinkpad-host`, or click the launcher. Add `--cable-attached` if the USB cable is plugged into the tablet.
+3. Enter the tablet's address, pick the screen in the share dialog, then type the passcode shown on the tablet. The code changes every 30 seconds; type it right away.
+4. Press Ctrl+C to stop. The virtual devices are removed.
+
+`movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
+
+### Map the pen to your screen
+
+The pen device covers a whole output. Some compositors drop tablet input until the device is mapped to one. On COSMIC, add entries to `~/.config/cosmic/com.system76.CosmicComp/v1/input_devices` (merge them into the file, keep existing entries) with the output name from `cosmic-randr list`:
+
+```
+"MovinkPad Pen": (
+    state: Enabled,
+    map_to_output: Some("DP-2"),
+),
+```
+
+Replace `DP-2` with your output. The device exists only while a session runs, so start the host first.
+
+If the shared screen has a different shape than the tablet (2200 x 1440), the picture is letterboxed, never stretched, and pen positions are mapped through the same bars.
+
+## Troubleshooting
+
+| Message | Cause |
+|---|---|
+| no greeting from the tablet on control port ... | Wrong pair of ports for the link. Try the other setting of `--cable-attached`. Also check Instant Pen Display mode is open on the tablet |
+| the tablet rejected the code | The code rotates every 30 seconds and the tablet accepts the current and the previous one only |
+| the tablet did not start the handshake | Restart Instant Pen Display mode on the tablet, then run the host again |
+| no access to /dev/uinput | See Permissions |
+| the portal did not report the screen size | Pass `--source-size WxH`, the size of the screen you shared |
+
+## Security
+
+The tablet's protocol has no encryption and no authentication. The passcode and the picture of your screen cross the network in clear. Use it only with a tablet you own, on a network you control, and only with an address you typed yourself. The host never scans the network, talks only to that address, treats every length from the tablet as untrusted and closes the session on a request it cannot answer.
+
+## Tests
+
+```sh
+cd /opt/wacom && python3 -m unittest discover -s tests -t . -v
+```
+
+The suite runs against a fake tablet and needs no hardware. The encoder test is skipped when GStreamer or an encoder is missing. `tools/probe_video.py` is the original prototype; it needs `tools/vid/test.h264` from `tools/make_test_stream.sh`.
 
 ## Clean room
 
-Nothing from the vendor app (code, assets, keys, packages, decompiled text) belongs in this repository. Keep observations (docs) and our own code separate. Not affiliated with or endorsed by Wacom.
+Nothing from the vendor app (code, assets, keys, packages, decompiled text) belongs in this repository. Observations live in `docs/`, our own code in `movinkpad_host/`. Contributions must follow the same rule.
 
-## Safety
+## License
 
-Use it only with a tablet you own on a network you control. The pairing code is sent in clear text by the tablet's own protocol; do not use it on untrusted networks.
+MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,213 @@
+"""Pen and touch: turn tablet events into Linux input events (uinput, plain ioctl).
+
+PenState and TouchState are pure: tablet event in, list of (type, code, value) out.
+UInputDevice is the only part that touches /dev/uinput.
+"""
+
+import fcntl
+import os
+import struct
+
+from .protocol import Contact, Stylus
+
+# Linux input codes (linux/input-event-codes.h, checked on the dev box)
+EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
+SYN_REPORT = 0
+ABS_X, ABS_Y, ABS_PRESSURE, ABS_TILT_X, ABS_TILT_Y = 0x00, 0x01, 0x18, 0x1A, 0x1B
+ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
+BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2 = 0x140, 0x141, 0x14A, 0x14B, 0x14C
+INPUT_PROP_DIRECT = 0x01
+BUS_VIRTUAL = 0x06
+
+# uinput ioctl numbers (linux/uinput.h): struct uinput_setup is 92 bytes, uinput_abs_setup is 28
+UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
+UI_DEV_SETUP, UI_ABS_SETUP = 0x405C5503, 0x401C5504
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT, UI_SET_PROPBIT = 0x40045564, 0x40045565, 0x40045567, 0x4004556E
+
+RAW_MAX = 32767        # the range the host told the tablet it would get (see protocol.stylus_boundary)
+OUT_MAX = 32767
+PRESSURE_MAX = 8191
+TILT_MAX_DEG = 90
+MAX_CONTACTS = 10
+
+# stylus flags and states, from docs/protocol.md section 8
+TIP, BARREL, ERASER, INVERT, IN_RANGE, BUTTON_3 = 1, 2, 4, 8, 16, 32
+CANCELLED = 5
+
+
+class Mapper:
+    """Tablet position to screen position when the picture is letterboxed inside the canvas.
+
+    The tablet pen range is assumed to cover the whole tablet screen. This needs a check on a real tablet.
+    Positions on the black bars clamp to the picture edge.
+    """
+
+    def __init__(self, source, canvas, raw_max=RAW_MAX, out_max=OUT_MAX):
+        (sw, sh), (cw, ch) = source, canvas
+        scale = min(cw / sw, ch / sh)
+        self._w, self._h = sw * scale, sh * scale
+        self._ox, self._oy = (cw - self._w) / 2, (ch - self._h) / 2
+        self._cw, self._ch, self._raw, self._out = cw, ch, raw_max, out_max
+
+    def __call__(self, x, y):
+        u = (x / self._raw * self._cw - self._ox) / self._w
+        v = (y / self._raw * self._ch - self._oy) / self._h
+        return round(min(max(u, 0.0), 1.0) * self._out), round(min(max(v, 0.0), 1.0) * self._out)
+
+
+def _clamp(value, low, high):
+    return min(max(value, low), high)
+
+
+class PenState:
+    """Remembers which tool and buttons are down so only changes are reported as key events."""
+
+    def __init__(self, mapper):
+        self._map = mapper
+        self._tool = 0
+        self._keys = {BTN_TOUCH: 0, BTN_STYLUS: 0, BTN_STYLUS2: 0}
+
+    def update(self, s: Stylus):
+        if s.state == CANCELLED or not s.flags & (IN_RANGE | TIP):
+            return self.release()
+        tool = BTN_TOOL_RUBBER if s.flags & (ERASER | INVERT) else BTN_TOOL_PEN
+        touching = int(bool(s.flags & TIP) or s.pressure > 0)
+        events = []
+        if tool != self._tool:
+            if self._tool:
+                events.append((EV_KEY, self._tool, 0))
+            events.append((EV_KEY, tool, 1))
+            self._tool = tool
+        x, y = self._map(_clamp(s.x, 0, RAW_MAX), _clamp(s.y, 0, RAW_MAX))
+        events += [(EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y),
+                   (EV_ABS, ABS_PRESSURE, _clamp(s.pressure, 0, PRESSURE_MAX) if touching else 0),
+                   (EV_ABS, ABS_TILT_X, _clamp(int(s.tilt_a / 100), -TILT_MAX_DEG, TILT_MAX_DEG)),   # degrees x 100 on the wire
+                   (EV_ABS, ABS_TILT_Y, _clamp(int(s.tilt_b / 100), -TILT_MAX_DEG, TILT_MAX_DEG))]   # which tilt is X is inferred
+        events += self._set_keys({BTN_TOUCH: touching, BTN_STYLUS: int(bool(s.flags & BARREL)),
+                                  BTN_STYLUS2: int(bool(s.flags & BUTTON_3))})
+        return events
+
+    def release(self):
+        """Pen left range, was cancelled, or the session ended: let go of everything."""
+        events = self._set_keys({k: 0 for k in self._keys})
+        if self._tool:
+            events.append((EV_KEY, self._tool, 0))
+            events.append((EV_ABS, ABS_PRESSURE, 0))
+            self._tool = 0
+        return events
+
+    def _set_keys(self, wanted):
+        events = [(EV_KEY, code, v) for code, v in wanted.items() if self._keys[code] != v]
+        self._keys.update(wanted)
+        return events
+
+
+class TouchState:
+    """Type B multitouch: one slot per finger. Wire meaning of the touch states is not yet seen on a tablet."""
+
+    def __init__(self, mapper):
+        self._map = mapper
+        self._slots = {}   # tablet contact id -> slot
+        self._tracking = 0
+        self._current = None
+
+    def update(self, contacts):
+        events = []
+        before = len(self._slots)
+        for c in contacts:
+            if c.state in (4, CANCELLED):
+                if c.contact_id in self._slots:
+                    events += self._select(self._slots.pop(c.contact_id)) + [(EV_ABS, ABS_MT_TRACKING_ID, -1)]
+                continue
+            if c.contact_id not in self._slots:
+                free = next((i for i in range(MAX_CONTACTS) if i not in self._slots.values()), None)
+                if free is None:
+                    continue
+                self._slots[c.contact_id] = free
+                self._tracking = (self._tracking + 1) % 65535
+                events += self._select(free) + [(EV_ABS, ABS_MT_TRACKING_ID, self._tracking)]
+            x, y = self._map(_clamp(c.x, 0, RAW_MAX), _clamp(c.y, 0, RAW_MAX))
+            events += self._select(self._slots[c.contact_id]) + [(EV_ABS, ABS_MT_POSITION_X, x), (EV_ABS, ABS_MT_POSITION_Y, y)]
+        if bool(before) != bool(self._slots):
+            events.append((EV_KEY, BTN_TOUCH, int(bool(self._slots))))
+        return events
+
+    def release(self):
+        return self.update([Contact(CANCELLED, 0, cid, 0, 0) for cid in list(self._slots)])
+
+    def _select(self, slot):
+        if slot == self._current:
+            return []
+        self._current = slot
+        return [(EV_ABS, ABS_MT_SLOT, slot)]
+
+
+class UInputDevice:
+    """One virtual input device. Created on open, removed on close."""
+
+    def __init__(self, name, keys, axes):
+        """axes: list of (code, minimum, maximum, resolution)."""
+        self._fd = os.open("/dev/uinput", os.O_WRONLY | os.O_CLOEXEC)
+        try:
+            fcntl.ioctl(self._fd, UI_SET_EVBIT, EV_KEY)
+            fcntl.ioctl(self._fd, UI_SET_EVBIT, EV_ABS)
+            fcntl.ioctl(self._fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+            for code in keys:
+                fcntl.ioctl(self._fd, UI_SET_KEYBIT, code)
+            for code, low, high, res in axes:
+                fcntl.ioctl(self._fd, UI_SET_ABSBIT, code)
+                fcntl.ioctl(self._fd, UI_ABS_SETUP, struct.pack("<H2x6i", code, 0, low, high, 0, 0, res))
+            fcntl.ioctl(self._fd, UI_DEV_SETUP, struct.pack("<4H80sI", BUS_VIRTUAL, 0, 0, 1, name.encode(), 0))
+            fcntl.ioctl(self._fd, UI_DEV_CREATE)
+        except BaseException:
+            os.close(self._fd)
+            raise
+
+    def emit(self, events):
+        if events:
+            data = b"".join(struct.pack("<llHHi", 0, 0, t, c, v) for t, c, v in events)
+            os.write(self._fd, data + struct.pack("<llHHi", 0, 0, EV_SYN, SYN_REPORT, 0))
+
+    def close(self):
+        if self._fd is not None:
+            fcntl.ioctl(self._fd, UI_DEV_DESTROY)
+            os.close(self._fd)
+            self._fd = None
+
+
+class Devices:
+    """The virtual pen, and optionally the virtual touchscreen, plus the state machines that feed them."""
+
+    def __init__(self, mapper, touch=False):
+        self._pen = self._touch = None
+        try:
+            self._pen_state = PenState(mapper)
+            self._pen = UInputDevice("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2],
+                                     [(ABS_X, 0, OUT_MAX, 100), (ABS_Y, 0, OUT_MAX, 100), (ABS_PRESSURE, 0, PRESSURE_MAX, 0),
+                                      (ABS_TILT_X, -TILT_MAX_DEG, TILT_MAX_DEG, 0), (ABS_TILT_Y, -TILT_MAX_DEG, TILT_MAX_DEG, 0)])
+            if touch:
+                self._touch_state = TouchState(mapper)
+                self._touch = UInputDevice("MovinkPad Touch", [BTN_TOUCH],
+                                           [(ABS_MT_SLOT, 0, MAX_CONTACTS - 1, 0), (ABS_MT_TRACKING_ID, 0, 65535, 0),
+                                            (ABS_MT_POSITION_X, 0, OUT_MAX, 100), (ABS_MT_POSITION_Y, 0, OUT_MAX, 100)])
+        except BaseException:
+            self.close()
+            raise
+
+    def stylus(self, s):
+        self._pen.emit(self._pen_state.update(s))
+
+    def contacts(self, contacts):
+        if self._touch:   # touch events are ignored unless the user asked for the touch device
+            self._touch.emit(self._touch_state.update(contacts))
+
+    def release_all(self):
+        self._pen.emit(self._pen_state.release())
+        if self._touch:
+            self._touch.emit(self._touch_state.release())
+
+    def close(self):
+        for dev in (self._pen, self._touch):
+            if dev:
+                dev.close()
+        self._pen = self._touch = None

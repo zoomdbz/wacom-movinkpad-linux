@@ -1,0 +1,139 @@
+"""Command line: movinkpad-host. Reads the tablet address and the passcode from the terminal."""
+
+import argparse
+import asyncio
+import getpass
+import ipaddress
+import logging
+import os
+import signal
+import sys
+
+from . import __version__, protocol, session, video
+from .pen import Devices, Mapper
+
+CANVAS = (2200, 1440)   # the tablet's own screen size; the tablet dictates it in the handshake
+CLEARTEXT_WARNING = ("Note: the tablet protocol has no encryption and no authentication. The passcode and the picture of your screen "
+                     "cross the network in clear. Use a network you trust, and only an address you typed yourself.")
+
+
+def config_dir():
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "movinkpad-host")
+
+
+def read_last_ip():
+    try:
+        with open(os.path.join(config_dir(), "last-ip")) as f:
+            return str(ipaddress.ip_address(f.read().strip()))
+    except (OSError, ValueError):
+        return None
+
+
+def save_last_ip(ip):
+    os.makedirs(config_dir(), mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(config_dir(), "last-ip"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(ip + "\n")
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(prog="movinkpad-host", description="Use a Wacom MovinkPad as a pen display (Instant Pen Display mode).")
+    ap.add_argument("--ip", help="tablet IP address (asked for if missing)")
+    ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
+    ap.add_argument("--source", choices=("portal", "test"), default="portal", help="screen to send: your desktop through the portal, or a test pattern")
+    ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")
+    ap.add_argument("--encoder", choices=("auto", "nvcuda", "openh264"), default="auto")
+    ap.add_argument("--bitrate", type=int, default=12000, metavar="KBPS", help="video bitrate in kbit/s (default 12000)")
+    ap.add_argument("--touch", action="store_true", help="also create a virtual touchscreen (experimental: touch was never seen on the wire)")
+    ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--version", action="version", version="movinkpad-host " + __version__)
+    return ap.parse_args(argv)
+
+
+def ask_ip(given):
+    if given:
+        return str(ipaddress.ip_address(given))
+    last = read_last_ip()
+    answer = input("Tablet IP address%s: " % (" [%s]" % last if last else "")).strip() or last or ""
+    return str(ipaddress.ip_address(answer))
+
+
+def parse_size(text):
+    w, h = text.lower().split("x")
+    if not (0 < int(w) <= 16384 and 0 < int(h) <= 16384):
+        raise ValueError(text)
+    return int(w), int(h)
+
+
+def ask_code():
+    text = getpass.getpass("Passcode shown on the tablet: ")
+    if not (text.isdigit() and len(text) <= 9):
+        raise ValueError("the passcode is digits only")
+    return int(text)
+
+
+def open_devices(mapper, touch):
+    try:
+        return Devices(mapper, touch=touch)
+    except PermissionError:
+        raise session.SessionError("no access to /dev/uinput. See 'Permissions' in the README (a udev rule for your user).")
+    except FileNotFoundError:
+        raise session.SessionError("/dev/uinput is missing. Load the module: sudo modprobe uinput")
+
+
+async def amain(args, ip, code, source_size, pipewire):
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    ports = session.CABLE_PORTS if args.cable_attached else session.WIFI_PORTS
+    fd, node = pipewire if pipewire else (None, None)
+    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder), fd, node)
+    feed = video.VideoFeed(pipeline, pass_fds=[fd] if fd is not None else [])
+    devices = open_devices(Mapper(source_size, CANVAS), args.touch)
+    try:
+        await feed.start()   # the encoder warms up while we pair
+        await session.Session(ip, feed, ports=ports, code=code, canvas=CANVAS,
+                              on_stylus=devices.stylus, on_touch=devices.contacts).run()
+    finally:
+        devices.release_all()
+        devices.close()
+        await feed.stop()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
+    if os.geteuid() == 0:
+        sys.exit("Do not run this as root. Give your user access to /dev/uinput instead (see the README).")
+    print(CLEARTEXT_WARNING, file=sys.stderr)
+    cast = None
+    try:
+        ip = ask_ip(args.ip)
+        source_size = parse_size(args.source_size) if args.source_size else None
+        pipewire = None
+        if args.source == "test":
+            source_size = video.TEST_SOURCE_SIZE
+        else:
+            from . import portal   # imported late: PyGObject is needed only for this source
+            print("Choose the screen to share in the dialog that opens.", file=sys.stderr)
+            cast = portal.open_screencast()
+            pipewire, source_size = (cast.fd, cast.node), source_size or cast.size
+            if source_size is None:
+                sys.exit("The portal did not report the screen size. Pass --source-size WxH.")
+        code = None if args.no_pair else ask_code()
+        save_last_ip(ip)
+        asyncio.run(amain(args, ip, code, source_size, pipewire))
+    except session.Disconnected as e:
+        print("Disconnected: %s." % e)
+    except (KeyboardInterrupt, asyncio.CancelledError, EOFError):
+        print("Stopped.")
+    except ValueError as e:
+        sys.exit("Bad input: %s" % e)
+    except (session.SessionError, protocol.ProtocolError, video.VideoError, OSError) as e:
+        sys.exit("Error: %s" % e)
+    except Exception as e:
+        if type(e).__name__ == "PortalError":
+            sys.exit("Error: %s" % e)
+        raise
+    finally:
+        if cast:
+            cast.close()

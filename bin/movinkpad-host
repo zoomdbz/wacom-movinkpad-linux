@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+import os
+import sys
+
+# resolve the symlink in /usr/local/bin so the package next to this script is found
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from movinkpad_host.cli import main
+
+sys.exit(main())

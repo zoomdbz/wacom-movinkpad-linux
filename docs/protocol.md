@@ -13,18 +13,22 @@ The tablet is the server. The PC connects to it. All TCP. [L9 L20 L25]
 | mDNS `_instant_pen_display._tcp` port 50111 | discovery | service name is a small JSON text with the model name and an id (O) |
 | 50110 | pairing | passcode check (O) |
 | 54112 | CONTROL | USB-style control link, requests and notifications (O) |
-| 54113 | NET_CONTROL | Wi-Fi-style twin of CONTROL (C, not tested) |
+| 54113 | NET_CONTROL | twin of CONTROL used when no cable is attached (O) |
 | 54836 | DATA | video to the tablet, pen and touch back (O) |
-| 54837 | NET_DATA | twin of DATA (C, not tested) |
+| 54837 | NET_DATA | twin of DATA used when no cable is attached (O) |
 
-All the tests used 54112 and 54836 over Wi-Fi. Which pair a given link type needs is unknown (I).
+Which pair is live depends on whether the USB cable is attached to the tablet, not on the route the PC uses (O, L85 to L88):
+
+- Cable attached: the tablet serves 54112 and 54836 and ignores the other pair (nothing arrived for 75 s on 54113).
+- No cable: 54113 and 54837 work for a full session, video included.
+- Do not mix the pairs inside one session. The CONNECT_PORT greeting names the data port that belongs to the control port you reached.
 
 ## 2. Pairing (50110) [L10 L11 L27 L28 L52]
 
 1. The tablet shows a 6-digit passcode. It is a time code that changes every 30 seconds. The tablet accepts the current and the previous one, so a code lives at most about 60 s. The PC cannot compute it. The user types it in.
 2. PC connects and sends two big-endian int32: `1`, then the passcode as a number.
 3. Tablet replies 5 bytes: big-endian int32 `2`, then one byte, 1 accepted, 0 rejected. Read in a loop until all 5 bytes arrived.
-4. After an accepted pairing the tablet starts to answer on the control port (O, one session).
+4. The control listener does not check the pairing: its greeting arrives with no pairing at all (O, L85 L86). Whether the data socket or the video need it is not tested. Pairing lifetime is not tested.
 
 ## 3. Message frame (control and data sockets) [L32 L83]
 
@@ -51,7 +55,7 @@ All steps observed live (O).
 
 1. Pair on 50110.
 2. Connect CONTROL 54112. The tablet sends a REQUEST CONNECT_PORT (id 1) with a 12-byte payload: int32 127.0.0.1, int32 0, int32 data port (54836).
-3. Connect DATA 54836 and send nothing yet.
+3. Connect DATA (the port named in the greeting) and send nothing yet. The host does not answer the greeting itself; the working sessions never did (O).
 4. The tablet sends SET_CLIENT_INFO (id 2, 774 bytes: app type and model name). Answer with an empty RESPONSE.
 5. Tablet sends these requests, each one only after the previous answer:
    - GET_TOUCH_BOUNDARY (5). Answer 12 bytes: int8 contact id min, int8 max, int16 x min, x max, y min, y max, int8 contacts min, int8 max. We used 1, 10, 0, 32767, 0, 32767, 0, 10.
@@ -100,7 +104,7 @@ TOUCH_EVENT (id 101): uint8 contact count, then per contact 8 bytes: int16 state
 
 ## 9. Open questions
 
-- USB path: whether the NET pair or the non-NET pair is used over `adb forward`, and what the tablet needs to trust a USB link (KEY_EXCHANGE id 27, payload unknown).
+- USB path: what the tablet needs to trust a cabled link (KEY_EXCHANGE id 27, payload unknown), and whether a full session works through `adb forward`.
 - How the tablet asks for a key picture after loss, and whether the PC must send STOP_DISPLAY or DISPLAY_CHANGED on a resolution change.
 - Meaning of the int32 in the video packet, of the constant 14, and of the unset fields of the display record.
 - Pairing lifetime and whether it is bound to the PC address.

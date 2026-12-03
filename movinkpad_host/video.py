@@ -13,7 +13,7 @@ import signal
 import subprocess
 from dataclasses import dataclass
 
-from .protocol import MAX_VIDEO_PAYLOAD
+from .protocol import MAX_VIDEO_PAYLOAD, TABLET_MAX_PICTURE
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ FPS = 30
 KEY_INTERVAL = FPS            # one key picture per second: the tablet has no known way to ask for one
 MAX_QUEUE = 4                 # pictures waiting for the socket; more than this and we jump to the next key picture
 TEST_SOURCE_SIZE = (1280, 720)
+VBV_KBIT = 4000               # rate buffer cap: keeps one key picture near 500 KB, well under the tablet's 1 MiB
 
 
 class VideoError(Exception):
@@ -118,13 +119,15 @@ class PictureSplitter:
 def _encoder(name, kbps):
     if name == "nvcuda":
         return ["nvcudah264enc", "bitrate=%d" % kbps, "gop-size=%d" % KEY_INTERVAL, "b-frames=0", "preset=p1",
-                "tune=ultra-low-latency", "zero-reorder-delay=true", "aud=true", "repeat-sequence-header=true"]
+                "tune=ultra-low-latency", "zero-reorder-delay=true", "aud=true", "repeat-sequence-header=true",
+                "max-bitrate=%d" % kbps, "vbv-buffer-size=%d" % min(VBV_KBIT, kbps)]
     if name == "openh264":
         return ["openh264enc", "bitrate=%d" % (kbps * 1000), "gop-size=%d" % KEY_INTERVAL, "usage-type=screen",
                 "rate-control=bitrate", "complexity=low", "enable-frame-skip=false"]
     if name == "x264":   # software fallback; needs gstreamer1.0-plugins-ugly
         return ["x264enc", "bitrate=%d" % kbps, "key-int-max=%d" % KEY_INTERVAL, "bframes=0", "tune=zerolatency",
-                "speed-preset=ultrafast", "byte-stream=true", "aud=true"]
+                "speed-preset=ultrafast", "byte-stream=true", "aud=true",
+                "vbv-buf-capacity=%d" % max(1, min(1000, VBV_KBIT * 1000 // kbps))]   # in ms of bitrate
     raise VideoError("unknown encoder %r" % name)
 
 
@@ -224,6 +227,10 @@ class VideoFeed:
             self._setup = pic.setup
             self._wake.set()
         if not self._streaming:
+            return
+        if len(pic.data) > TABLET_MAX_PICTURE:   # sending it would make the tablet drop the link
+            log.warning("dropped a %d byte picture (tablet limit %d); lower --bitrate if this repeats", len(pic.data), TABLET_MAX_PICTURE)
+            self._need_key = True
             return
         if self._need_key and not pic.key:
             return

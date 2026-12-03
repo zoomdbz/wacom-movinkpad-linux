@@ -13,6 +13,7 @@ HEADER_SIZE = 20
 HEADER = struct.Struct("<IhhIII")  # magic, id, kind, seq, length, error
 MAX_CONTROL_PAYLOAD = 64 * 1024
 MAX_VIDEO_PAYLOAD = 8 * 1024 * 1024  # one picture; a 2200x1440 key picture was 133 KB in our tests
+TABLET_MAX_PICTURE = 1_000_000  # the tablet's read buffer is 1 MiB; a bigger message made it drop the link (its log: "Read buffer is insufficient : 1048576")
 DISPLAY_RECORD_SIZE = 1242
 MAX_CONTACTS = 10   # what the host told the tablet it accepts
 

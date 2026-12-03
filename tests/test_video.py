@@ -106,6 +106,17 @@ class LiveEncoder(unittest.IsolatedAsyncioTestCase):
 
 
 class QueuePolicy(unittest.IsolatedAsyncioTestCase):
+    async def test_picture_over_the_tablet_limit_is_dropped(self):
+        from movinkpad_host.video import Picture, TABLET_MAX_PICTURE
+        feed = VideoFeed(["true"])
+        feed.begin_streaming()
+        feed._on_picture(Picture(b"x" * (TABLET_MAX_PICTURE + 1), True, b""))
+        self.assertEqual(len(feed._queue), 0)
+        feed._on_picture(Picture(b"p", False, b""))      # still waiting for a key picture
+        self.assertEqual(len(feed._queue), 0)
+        feed._on_picture(Picture(b"k", True, b""))
+        self.assertEqual([p.data for p in feed._queue], [b"k"])
+
     async def test_overflow_keeps_an_arriving_key_picture(self):
         from movinkpad_host.video import MAX_QUEUE, Picture
         feed = VideoFeed(["true"])

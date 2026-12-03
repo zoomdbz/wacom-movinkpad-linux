@@ -5,10 +5,13 @@ UInputDevice is the only part that touches /dev/uinput.
 """
 
 import fcntl
+import logging
 import os
 import struct
 
 from .protocol import Contact, Stylus
+
+log = logging.getLogger(__name__)
 
 # Linux input codes (linux/input-event-codes.h, checked on the dev box)
 EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
@@ -184,6 +187,7 @@ class Devices:
 
     def __init__(self, mapper, touch=False):
         self._pen = self._touch = None
+        self._was_down = False
         try:
             self._pen_state = PenState(mapper)
             self._pen = UInputDevice("MovinkPad Pen", [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2],
@@ -199,6 +203,10 @@ class Devices:
             raise
 
     def stylus(self, s):
+        down = bool(s.flags & TIP)
+        if down and not self._was_down:   # for calibration: tap the corners and read the raw numbers
+            log.debug("pen down at raw %d,%d -> screen %s", s.x, s.y, self._pen_state._map(s.x, s.y))
+        self._was_down = down
         self._pen.emit(self._pen_state.update(s))
 
     def contacts(self, contacts):

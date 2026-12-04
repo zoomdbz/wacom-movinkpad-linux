@@ -63,6 +63,33 @@ Known limits on other setups:
 
 ## Install
 
+First the packages for your distribution (names from the table above). `adb` is only needed for the USB cable.
+
+Debian, Ubuntu, Pop!_OS, Linux Mint:
+
+```sh
+sudo apt install git gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad \
+    gstreamer1.0-plugins-ugly gstreamer1.0-pipewire python3-gi adb
+```
+
+Fedora (`gstreamer1-plugin-openh264` comes from the fedora-cisco-openh264 repo; for `x264enc` instead, add RPM Fusion and `gstreamer1-plugins-ugly`):
+
+```sh
+sudo dnf install git gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-bad-free \
+    gstreamer1-plugin-openh264 pipewire-gstreamer python3-gobject-base android-tools
+```
+
+Arch, EndeavourOS, CachyOS:
+
+```sh
+sudo pacman -S git gstreamer gst-plugins-base-libs gst-plugins-bad-libs gst-plugins-bad \
+    gst-plugin-pipewire python-gobject android-tools
+```
+
+On an X11 session (Mint Cinnamon, XFCE, MATE) also install the good plugins for `ximagesrc`: `gstreamer1.0-plugins-good` (apt), `gstreamer1-plugins-good` (dnf) or `gst-plugins-good` (pacman). Your desktop's portal backend is usually installed already; if not, see the list above.
+
+Then the host:
+
 ```sh
 sudo mkdir -p /opt/wacom
 sudo chown "$USER": /opt/wacom
@@ -71,6 +98,12 @@ sudo ln -s /opt/wacom/bin/movinkpad-host /usr/local/bin/movinkpad-host
 ```
 
 The launcher script follows its own symlink, so the package is found from `/usr/local/bin`. Nothing is installed with pip.
+
+Check that everything is there. It names any missing package for your distribution:
+
+```sh
+movinkpad-host --check
+```
 
 Optional, a clickable launcher with an icon (user scope, no sudo):
 
@@ -107,6 +140,62 @@ If `/dev/uinput` does not exist: `sudo modprobe uinput`.
 3. Enter the tablet's address, pick the screen in the share dialog, then type the passcode shown on the tablet. The code changes every 30 seconds; type it right away.
 4. Press Ctrl+C to stop. The virtual devices are removed.
 
+### Example commands
+
+Over Wi-Fi (the cable unplugged). Without `--ip` it asks for the address and offers the last one next time:
+
+```sh
+movinkpad-host
+movinkpad-host --ip 192.168.1.50
+```
+
+Over the USB cable (90 frames per second by default; see below for the one-time setup):
+
+```sh
+movinkpad-host --usb
+```
+
+On an X11 session (Mint Cinnamon, XFCE, MATE). The host picks the X11 source by itself; name the screen to send, or leave it out for the primary one:
+
+```sh
+movinkpad-host --usb --x11-screen HDMI-1
+```
+
+Tablet as its own extended screen: share a screen set to 2200 x 1440 in the dialog, and let the host turn it on and off with the session (`--output`, see below):
+
+```sh
+movinkpad-host --usb --output HDMI-A-1
+```
+
+Mirror a 16:9 monitor without stretching it (black bars top and bottom), and hide the mouse pointer so the pen tip is the pointer:
+
+```sh
+movinkpad-host --usb --fit letterbox --cursor hidden
+```
+
+First test, no desktop sharing: a test pattern checks pairing and video only:
+
+```sh
+movinkpad-host --source test
+```
+
+Something wrong: run the check, then the host with debug output:
+
+```sh
+movinkpad-host --check
+movinkpad-host --usb -v
+```
+
+Screen names for `--output` and `--x11-screen` come from your desktop's own tool:
+
+| Desktop | List the screens |
+|---|---|
+| COSMIC | `cosmic-randr list` |
+| KDE Plasma | `kscreen-doctor -o` |
+| Sway, Hyprland, other wlroots desktops | `wlr-randr` |
+| X11 sessions | `xrandr --query` |
+| GNOME | Settings, Displays (no `--output` on GNOME) |
+
 ### Over the USB cable
 
 The cable is steadier and faster than Wi-Fi. `movinkpad-host --usb` sets it up: it finds the tablet with `adb`, forwards ports 50110, 54112 and 54836 from this PC to the same ports on the tablet, connects to `127.0.0.1`, and removes the forwards it made when it stops.
@@ -119,7 +208,7 @@ The cable is steadier and faster than Wi-Fi. `movinkpad-host --usb` sets it up: 
 
 ### Show the tablet screen only while in use
 
-`--output NAME` (COSMIC, KDE, wlroots desktops and X11; not GNOME) turns that screen on before the share dialog and off when the session ends, using `cosmic-randr`, no root needed. It only turns off a screen it turned on itself. **Warning:** on a two-GPU setup (a forced virtual screen on the Intel iGPU while COSMIC renders on NVIDIA), switching that screen off and back on hung COSMIC's display settings and froze the desktop until a reboot (Pop!_OS 24.04, December 2026). Do not use `--output` with such a screen; leave it on. Not seen with a screen on the GPU that renders the desktop, but not tested there either. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
+`--output NAME` (COSMIC, KDE, wlroots desktops and X11; not GNOME) turns that screen on before the share dialog and off when the session ends, with the tool in the table above, no root needed. It only turns off a screen it turned on itself. **Warning:** on a two-GPU setup (a forced virtual screen on the Intel iGPU while COSMIC renders on NVIDIA), switching that screen off and back on hung COSMIC's display settings and froze the desktop until a reboot (Pop!_OS 24.04, December 2026). Do not use `--output` with such a screen; leave it on. Not seen with a screen on the GPU that renders the desktop, but not tested there either. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
 
 `movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
 

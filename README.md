@@ -15,7 +15,7 @@ Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been ch
 | Pairing, handshake, keep-alive, video to the tablet | Works against a real tablet over Wi-Fi |
 | Desktop capture through the portal (COSMIC, PipeWire) | Works: the shared screen shows on the tablet |
 | Pen: position, hover, tip | Works on COSMIC after the output mapping below; position is close, small errors remain |
-| Touch | Works on a real tablet (single finger tested); multi-finger not tested |
+| Touch | Works on a real tablet: single finger and multi-finger (two-finger canvas rotate in Krita tested) |
 | H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
 | Pen pressure, tilt, eraser, barrel buttons | Written and unit tested; not checked on a desktop yet |
 | USB cable link | Port pair known; a full cabled session is not tested |
@@ -164,7 +164,7 @@ These come from the tablet app (Instant Pen Display), not from this host. They w
 - The sidebar has Ctrl, Shift and Alt toggles. The app code sends them as keyboard messages. In a debug run where all three were toggled on and off several times, the host received no keyboard message on either socket (the same was reported for earlier runs). Found no evidence they reach this host, so the host does nothing with them. Use a PC keyboard or an on-screen keyboard for modifiers.
 
 **Finger touch**
-- Up to 10 fingers are forwarded to the PC as a virtual touchscreen. Single taps work. Multi-finger touch and gestures are not tested. What a gesture does is up to your desktop and apps, not this host. The app's own pinch-zoom and pan code is switched off in this build.
+- Up to 10 fingers are forwarded to the PC as a virtual touchscreen. Single taps and multi-finger touch work: a two-finger rotate turns the canvas in Krita (tested December 2026 on COSMIC). What a gesture does is up to your desktop and apps, not this host. The app's own pinch-zoom and pan code is switched off in this build.
 
 **Tablet power and sleep**
 - Pressing the tablet's own power button, or letting its screen time out, pauses the app and ends the session. Start the host again and enter a new passcode. Keep the tablet awake while you work.

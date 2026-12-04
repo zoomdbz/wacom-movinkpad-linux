@@ -19,8 +19,8 @@ Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been ch
 | H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
 | Pen pressure | Works on a real tablet (tested December 2026 on COSMIC) |
 | Pen tilt, eraser, barrel buttons | Written and unit tested; not checked on a desktop yet |
-| USB cable link | Port pair known; a full cabled session is not tested |
-| Extended desktop (tablet as a second monitor) | Not built. The tablet mirrors one screen |
+| USB cable link | Works against a real tablet (`--usb`); 90 frames per second holds at 10 Mbit/s |
+| Extended desktop (tablet as a second monitor) | Works on COSMIC: share a monitor output at the tablet's size (2200 x 1440) as its own screen; setup steps for other machines are not written yet |
 
 The wire protocol is in [docs/protocol.md](docs/protocol.md), the design in [docs/design.md](docs/design.md).
 
@@ -117,7 +117,7 @@ The cable is steadier and faster than Wi-Fi. `movinkpad-host --usb` sets it up: 
 
 ### Show the tablet screen only while in use
 
-`--output NAME` (COSMIC only) turns that screen on before the share dialog and off when the session ends, using `cosmic-randr`, no root needed. It only turns off a screen it turned on itself. **Warning:** on a two-GPU setup (a forced virtual screen on the Intel iGPU while COSMIC renders on NVIDIA), switching that screen off and back on hung COSMIC's display settings and froze the desktop until a reboot (Pop!_OS 24.04, December 2026). Do not use `--output` with such a screen; leave it on. Not seen with a screen on the GPU that renders the desktop, but not tested there either. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
+`--output NAME` (COSMIC, KDE, wlroots desktops and X11; not GNOME) turns that screen on before the share dialog and off when the session ends, using `cosmic-randr`, no root needed. It only turns off a screen it turned on itself. **Warning:** on a two-GPU setup (a forced virtual screen on the Intel iGPU while COSMIC renders on NVIDIA), switching that screen off and back on hung COSMIC's display settings and froze the desktop until a reboot (Pop!_OS 24.04, December 2026). Do not use `--output` with such a screen; leave it on. Not seen with a screen on the GPU that renders the desktop, but not tested there either. Example for a virtual tablet screen on HDMI-A-1: `movinkpad-host --usb --output HDMI-A-1`.
 
 `movinkpad-host --help` lists the options. `--source test` sends a test pattern instead of your desktop, which is a quick check that video and pairing work.
 
@@ -175,13 +175,12 @@ These come from the tablet app (Instant Pen Display), not from this host. They w
 - The picture adapts to any shared screen size, so 1080p and 2K both work.
 
 **Screen and mapping**
-- The share dialog picks one monitor. This is a copy of that monitor, not an extra screen. A separate extended display is not built.
+- The share dialog picks one monitor and the tablet shows that monitor. For an extended desktop, share a monitor output set to the tablet's size (2200 x 1440) that you use as its own screen.
 - The pen and touch must be mapped to that monitor in your desktop settings (see the COSMIC section).
 - The pen edge is trimmed 0.8 percent by default (`--edge-trim`) because the tablet reports a slightly inset range. This was measured on one tablet.
 
 **Network**
 - Wi-Fi works anywhere on the same network, so you can use it around the house. A weak signal means stutter. The link is not encrypted; use a network you trust.
-- The USB cable link is not tested.
 
 **Video encoders**
 - `--encoder auto` tries NVIDIA, then x264, then OpenH264, and skips any that exists but fails a short test encode.

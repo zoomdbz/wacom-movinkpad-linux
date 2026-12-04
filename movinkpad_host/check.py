@@ -104,10 +104,14 @@ def checks():
                 " (X11: send the screen with --source x11)"), None))
     tools = all(shutil.which(t) for t in ("gst-launch-1.0", "gst-inspect-1.0"))
     out.append(("ok" if tools else "fail", "GStreamer command line tools (gst-launch-1.0, gst-inspect-1.0)", None if tools else "gstreamer"))
+    x11 = session == "x11"
+    portal_only = "note" if x11 else "fail"   # on X11 --source x11 needs neither pipewiresrc nor PyGObject
     if tools:
         for element, part in ELEMENTS.items():
             have = video._element_exists(element)
-            out.append(("ok" if have else "fail", "GStreamer element %s" % element, None if have else part))
+            miss = portal_only if element == "pipewiresrc" else "fail"
+            out.append(("ok" if have else miss, "GStreamer element %s%s" % (element, " (only for the portal source)" if x11 and element == "pipewiresrc" else ""),
+                        None if have else part))
         try:
             out.append(("ok", "H.264 encoder: %s (tested by encoding at the tablet's size)" % video.find_encoder("auto", (2200, 1440)), None))
         except video.VideoError:
@@ -116,9 +120,8 @@ def checks():
         import gi   # noqa: F401
         out.append(("ok", "PyGObject (for the screen share dialog)", None))
     except ImportError:
-        out.append(("fail", "PyGObject (for the screen share dialog)", "gobject"))
+        out.append((portal_only, "PyGObject (for the screen share dialog%s)" % (", only for the portal source" if x11 else ""), "gobject"))
     ok, info = _portal_screencast()
-    x11 = session == "x11"
     out.append(("ok", "desktop portal: ScreenCast version %s" % info, None) if ok else
                ("note" if x11 else "fail", "desktop portal: no ScreenCast (%s). %s" % (info, "On X11, use --source x11 instead." if x11 else
                 "Install xdg-desktop-portal and the backend for your desktop: " + PORTAL_BACKENDS), None))

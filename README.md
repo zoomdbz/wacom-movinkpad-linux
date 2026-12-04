@@ -54,7 +54,7 @@ Screen share portal backend, by desktop (same package name on all three families
 Known limits on other setups:
 
 - Tested on COSMIC only. GNOME, KDE, Sway and Hyprland should work through the same portal; reports welcome.
-- X11 sessions (Linux Mint Cinnamon, XFCE, MATE and others): use `--source x11`. It reads the screen straight from the X server with `ximagesrc`; pick a screen with `--x11-screen NAME` (default: the primary one, names as `xrandr` shows them). The pipeline is tested against XWayland, not yet on a real X11 desktop; reports welcome.
+- X11 sessions (Linux Mint Cinnamon, XFCE, MATE and others): the host picks `--source x11` by itself there, so no portal, PipeWire plugin or PyGObject is needed. It reads the screen straight from the X server with `ximagesrc`; pick a screen with `--x11-screen NAME` (default: the primary one, names as `xrandr` shows them). The pipeline is tested against XWayland, not yet on a real X11 desktop; reports welcome.
 - The top pen button needs libinput 1.26 or newer. Ubuntu 24.04 ships 1.25: the pen works, that one button does not.
 - `--output` (turn a screen on for the session) uses the desktop's own tool: `cosmic-randr` (COSMIC), `kscreen-doctor` (KDE), `wlr-randr` (Sway, Hyprland and other wlroots desktops) or `xrandr` (X11 sessions). Only COSMIC is tested; the others follow each tool's source code. GNOME has no command line tool for this, so `--output` is not available there.
 

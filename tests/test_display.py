@@ -94,5 +94,13 @@ class X11Area(unittest.TestCase):
                 display.x11_area("DP-3")
 
 
+class DefaultSource(unittest.TestCase):
+    def test_x11_session_sends_with_x11(self):
+        from movinkpad_host.cli import default_source
+        self.assertEqual(default_source({"XDG_SESSION_TYPE": "x11"}), "x11")
+        self.assertEqual(default_source({"XDG_SESSION_TYPE": "wayland"}), "portal")
+        self.assertEqual(default_source({}), "portal")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -143,8 +143,8 @@ def enable(name, on_change=lambda: None, wait=TIMEOUT, backend=None):
     backend = backend or pick()
     now = _state(backend, name)
     if now is None:
-        raise DisplayError("there is no screen named %s that %s can switch. For the tablet screen, run apply.sh first (see the README)."
-                           % (name, BACKENDS[backend][0]))
+        raise DisplayError("there is no screen named %s that %s can switch.%s" % (name, BACKENDS[backend][0],
+                           " For the tablet screen, run apply.sh first (see the README)." if backend == "COSMIC" else ""))
     if now:
         return backend   # already on: not ours to turn off later
     on_change()

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -57,6 +58,27 @@ class Run(unittest.TestCase):
         with mock.patch.object(check, "checks", lambda: [("ok", "x", None), ("note", "adb", "adb")]), \
                 mock.patch.object(check, "family", lambda: "debian"), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check.run(), 0)
+
+
+class X11Session(unittest.TestCase):
+    def test_portal_parts_are_optional_on_x11(self):
+        env = {"XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "X-Cinnamon"}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, {"gi": None}), \
+                mock.patch.object(check.shutil, "which", lambda t: "/usr/bin/" + t), \
+                mock.patch.object(check.video, "_element_exists", lambda e: e != "pipewiresrc"), \
+                mock.patch.object(check.video, "find_encoder", lambda *a: "x264"), \
+                mock.patch.object(check, "_portal_screencast", lambda: (False, "no portal")), \
+                mock.patch.object(check, "_run", lambda a: "1.26.1"), \
+                mock.patch.object(check.display, "pick", lambda: "X11"), \
+                mock.patch.object(check.os.path, "exists", lambda p: True), mock.patch.object(check.os, "access", lambda p, m: True), \
+                mock.patch.object(check, "family", lambda: "debian"), contextlib.redirect_stdout(out):
+            code = check.run()
+        text = out.getvalue()
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("To install what is missing", text)
+        self.assertIn("gstreamer1.0-pipewire", text.split("Optional")[1])
+        self.assertIn("python3-gi", text.split("Optional")[1])
 
 
 if __name__ == "__main__":

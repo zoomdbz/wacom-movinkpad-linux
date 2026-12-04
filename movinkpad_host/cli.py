@@ -62,7 +62,7 @@ def parse_args(argv):
     ap.add_argument("--usb", action="store_true", help="connect over the USB cable: forwards the tablet's ports with adb (needs USB debugging on the tablet); picked by itself when the tablet is on USB and no --ip is given")
     ap.add_argument("--output", metavar="NAME", help="screen to turn on for the session and off after it, e.g. HDMI-A-1 (COSMIC, KDE, wlroots desktops, X11; not GNOME)")
     ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
-    ap.add_argument("--source", choices=("portal", "x11", "test"), default="portal", help="screen to send: your desktop through the portal (Wayland), straight from the X server (X11 sessions), or a test pattern")
+    ap.add_argument("--source", choices=("portal", "x11", "test"), help="screen to send: your desktop through the portal (Wayland), straight from the X server (X11 sessions), or a test pattern (default: x11 on an X11 session, else portal)")
     ap.add_argument("--x11-screen", metavar="NAME", help="with --source x11: the screen to send, e.g. HDMI-1 (default: the primary screen)")
     ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")
     ap.add_argument("--fit", choices=("fill", "letterbox"), default="fill", help="fill: stretch the screen to the tablet edge to edge (default); letterbox: keep its shape, add black bars")
@@ -108,6 +108,11 @@ def open_devices(pen_mapper, touch_mapper, side_buttons):
         raise session.SessionError("no access to /dev/uinput. See 'Permissions' in the README (a udev rule for your user).")
     except FileNotFoundError:
         raise session.SessionError("/dev/uinput is missing. Load the module: sudo modprobe uinput")
+
+
+def default_source(env=None):
+    """x11 on an X11 session (no portal capture needed), portal everywhere else."""
+    return "x11" if (os.environ if env is None else env).get("XDG_SESSION_TYPE") == "x11" else "portal"
 
 
 async def amain(args, ip, code, source_size, pipewire, x11_area=None):
@@ -167,6 +172,8 @@ def main(argv=None):
             ip = ask_ip(args.ip)
         if args.output:
             display.enable(args.output, on_change=lambda: turned_on.append(args.output))
+        args.source = args.source or default_source()
+        print("Screen source: %s." % args.source, file=sys.stderr)
         source_size = parse_size(args.source_size) if args.source_size else None
         pipewire = x11_area = None
         if args.source == "test":

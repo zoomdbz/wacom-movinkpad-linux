@@ -149,11 +149,19 @@ movinkpad-host
 movinkpad-host --ip 192.168.1.50
 ```
 
-Over the USB cable (90 frames per second by default; see below for the one-time setup):
+Over the USB cable (90 frames per second by default; see below for the one-time setup). With the tablet plugged in and USB debugging on, plain `movinkpad-host` picks the cable by itself; `--usb` forces it:
 
 ```sh
 movinkpad-host --usb
 ```
+
+Over Wi-Fi with a cable plugged into the tablet (charging, or plugged into a PC without USB debugging). A plugged-in tablet listens on different ports, so tell the host the cable is there. The picture and pen still go over Wi-Fi:
+
+```sh
+movinkpad-host --ip 192.168.1.50 --cable-attached
+```
+
+If you forget it, the connection fails with "no greeting from the tablet" and the host suggests `--cable-attached`. The other way round, with no cable, leave it out.
 
 On an X11 session (Mint Cinnamon, XFCE, MATE). The host picks the X11 source by itself; name the screen to send, or leave it out for the primary one:
 
@@ -203,7 +211,7 @@ The cable is steadier and faster than Wi-Fi. `movinkpad-host --usb` sets it up: 
 - Needs `adb` (Android platform-tools) on your PATH and **USB debugging** on the tablet (Settings, About tablet, tap Build number seven times, then Developer options, USB debugging). Accept the prompt on the tablet the first time.
 - If adb says the device has no permissions, your user needs a udev rule for the tablet.
 - `--usb` does not save `127.0.0.1` as the tablet address, so your Wi-Fi address stays.
-- Unplug the cable for Wi-Fi: while it is plugged in, the tablet only listens on the cable ports.
+- For Wi-Fi with the cable still plugged in (charging), add `--cable-attached`: while a cable is plugged in, the tablet only listens on the cable ports.
 - Caveat: adb does not record who made a port forward. If adb stops answering while the host creates a forward, the host keeps it only if it can confirm the forward is there; otherwise it says so and leaves it (check with `adb forward --list`). If another adb tool creates the identical forward at that same moment, the host may remove that one at exit. Not seen in testing.
 
 ### Show the tablet screen only while in use

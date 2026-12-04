@@ -19,7 +19,8 @@ Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been ch
 | H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
 | Pen pressure | Works on a real tablet (tested December 2026 on COSMIC) |
 | Pen eraser (back end) | Works on a real tablet. Krita keeps a separate brush for the eraser end; pick an eraser for it once |
-| Pen tilt, barrel buttons | Written and unit tested; not checked on a desktop yet |
+| Pen tilt | Works on a real tablet (Krita's Tablet Tester shows the tilt values change) |
+| Pen barrel buttons | Written and unit tested; not checked on a desktop yet |
 | USB cable link | Works against a real tablet (`--usb`); 90 frames per second holds at 10 Mbit/s |
 | Extended desktop (tablet as a second monitor) | Works on COSMIC: share a monitor output at the tablet's size (2200 x 1440) as its own screen; setup steps for other machines are not written yet |
 

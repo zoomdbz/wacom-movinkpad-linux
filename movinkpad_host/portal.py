@@ -38,7 +38,7 @@ def open_screencast(timeout=120.0, cursor="embedded"):
         gi.require_version("Gio", "2.0")
         from gi.repository import Gio, GLib
     except (ImportError, ValueError):
-        raise PortalError("screen capture needs PyGObject: sudo apt install python3-gi")
+        raise PortalError("screen capture needs PyGObject (python3-gi, python3-gobject-base or python-gobject). Run movinkpad-host --check")
 
     conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     name = conn.get_unique_name()[1:].replace(".", "_")

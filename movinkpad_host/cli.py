@@ -10,7 +10,7 @@ import signal
 import sys
 import tempfile
 
-from . import __version__, display, protocol, session, usb, video
+from . import __version__, check, display, protocol, session, usb, video
 from .pen import Devices, Mapper
 
 CANVAS = (2200, 1440)   # the tablet's own screen size; the tablet dictates it in the handshake
@@ -72,6 +72,7 @@ def parse_args(argv):
     ap.add_argument("--cursor", choices=("embedded", "hidden"), default="embedded", help="embedded: draw the mouse pointer into the picture (default); hidden: leave it out, the pen tip is the pointer")
     ap.add_argument("--side-buttons", choices=("forward", "off"), default="forward", help="forward: the pen side switches also click on the PC (default); off: they only drive the tablet's own sidebar")
     ap.add_argument("--no-pair", action="store_true", help="skip the passcode step (only for a link that is already trusted)")
+    ap.add_argument("--check", action="store_true", help="test what this computer has for the host and name the packages to install, then exit")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--version", action="version", version="movinkpad-host " + __version__)
     return ap.parse_args(argv)
@@ -140,6 +141,8 @@ def main(argv=None):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
     if os.geteuid() == 0:
         sys.exit("Do not run this as root. Give your user access to /dev/uinput instead (see the README).")
+    if args.check:
+        sys.exit(check.run())
     print(CLEARTEXT_WARNING, file=sys.stderr)
     # until asyncio takes over SIGTERM, make it unwind through the finally below (forwards, screen)
     stop = lambda *_: sys.exit("Stopped.")

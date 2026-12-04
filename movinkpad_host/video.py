@@ -152,7 +152,7 @@ def find_encoder(wanted="auto", size=(640, 480)):
     for name in names:
         if _element_exists(_encoder(name, 1)[0]) and _encoder_works(name, size):
             return name
-    raise VideoError("no H.264 encoder found (tried %s); install gstreamer1.0-plugins-bad (openh264enc and the NVIDIA encoder) or gstreamer1.0-plugins-ugly (x264enc)" % ", ".join(names))
+    raise VideoError("no H.264 encoder found (tried %s). Run movinkpad-host --check for the packages your distribution needs" % ", ".join(names))
 
 
 def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None, source_size=None, fit="fill", fps=FPS):

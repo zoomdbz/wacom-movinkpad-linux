@@ -26,11 +26,36 @@ The wire protocol is in [docs/protocol.md](docs/protocol.md), the design in [doc
 ## Requirements
 
 - Linux with Python 3.11 or newer (standard library only)
-- GStreamer 1.x command line tools with an H.264 encoder: `gst-launch-1.0` plus `nvcudah264enc` (NVIDIA), `x264enc` (`gstreamer1.0-plugins-ugly`) or `openh264enc` (`gstreamer1.0-plugins-bad`), and `gstreamer1.0-pipewire` for the screen source
-- PyGObject for the screen-share dialog: `sudo apt install python3-gi`
-- A Wayland desktop with `xdg-desktop-portal` and a ScreenCast backend (COSMIC, GNOME, KDE), and PipeWire
+- A Wayland desktop with PipeWire, `xdg-desktop-portal` and its ScreenCast backend for your desktop
+- GStreamer 1.x command line tools, the PipeWire GStreamer plugin and an H.264 encoder
+- PyGObject, for the screen share dialog
 - Write access to `/dev/uinput` for your user (see Permissions)
 - The tablet and the computer on the same network you trust
+
+Run `movinkpad-host --check` first. It tests each part on your computer (it really encodes a test picture) and prints the install command for your distribution.
+
+| Part | Debian, Ubuntu, Pop!_OS, Mint | Fedora | Arch, EndeavourOS, CachyOS |
+|---|---|---|---|
+| GStreamer tools | `gstreamer1.0-tools` | `gstreamer1` | `gstreamer` |
+| Base plugins (scale, convert, rate) | `gstreamer1.0-plugins-base` | `gstreamer1-plugins-base` | `gst-plugins-base-libs` |
+| PipeWire screen source | `gstreamer1.0-pipewire` | `pipewire-gstreamer` | `gst-plugin-pipewire` |
+| `h264parse`, NVIDIA encoder | `gstreamer1.0-plugins-bad` | `gstreamer1-plugins-bad-free` | `gst-plugins-bad-libs` |
+| H.264 encoder `openh264enc` | `gstreamer1.0-plugins-bad` | `gstreamer1-plugin-openh264` (fedora-cisco-openh264 repo) | `gst-plugins-bad` |
+| H.264 encoder `x264enc` | `gstreamer1.0-plugins-ugly` | `gstreamer1-plugins-ugly` (RPM Fusion) | `gst-plugins-ugly` |
+| PyGObject | `python3-gi` | `python3-gobject-base` | `python-gobject` |
+| `adb`, only for `--usb` | `adb` | `android-tools` | `android-tools` |
+| `libinput` command, to read your version | `libinput-tools` | `libinput-utils` (not verified) | `libinput-tools` |
+
+One encoder is enough: the NVIDIA one, `x264enc` or `openh264enc`. Package names were checked in December 2026 against Ubuntu 24.04's apt, Arch's package file lists and Fedora 44's package file lists.
+
+Screen share portal backend, by desktop (same package name on all three families): GNOME `xdg-desktop-portal-gnome`, KDE `xdg-desktop-portal-kde`, Sway and other wlroots desktops `xdg-desktop-portal-wlr`, Hyprland `xdg-desktop-portal-hyprland` (Arch; not in Fedora's own repos), COSMIC `xdg-desktop-portal-cosmic`.
+
+Known limits on other setups:
+
+- Tested on COSMIC only. GNOME, KDE, Sway and Hyprland should work through the same portal; reports welcome.
+- X11 sessions: capture goes through the portal too, which on X11 depends on your portal backend. Not tested.
+- The top pen button needs libinput 1.26 or newer. Ubuntu 24.04 ships 1.25: the pen works, that one button does not.
+- `--output` (turn a screen on for the session) uses `cosmic-randr`, so it works on COSMIC only.
 
 ## Install
 

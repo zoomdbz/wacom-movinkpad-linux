@@ -155,7 +155,8 @@ def find_encoder(wanted="auto", size=(640, 480)):
     raise VideoError("no H.264 encoder found (tried %s). Run movinkpad-host --check for the packages your distribution needs" % ", ".join(names))
 
 
-def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None, source_size=None, fit="fill", fps=FPS):
+def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node=None, source_size=None, fit="fill", fps=FPS,
+                  x11_area=None, cursor="embedded"):
     """gst-launch argument list. fit "fill" stretches the source to the canvas; "letterbox" keeps its shape and adds black bars."""
     w, h = canvas
     if source == "test":
@@ -167,6 +168,12 @@ def pipeline_args(source, canvas, kbps, encoder, pipewire_fd=None, pipewire_node
         head = ["pipewiresrc", "fd=%d" % pipewire_fd, "path=%d" % pipewire_node, "always-copy=true", "keepalive-time=100", "do-timestamp=true"]
         if source_size:   # pin the native size, else the source may adopt the canvas size and the compositor scales it for us
             head += ["!", "video/x-raw,width=%d,height=%d" % source_size]
+    elif source == "x11":   # X11 sessions: read the screen straight from the X server (ximagesrc, gst-plugins-good)
+        x, y, aw, ah = x11_area
+        # end corners are inclusive (measured: endx=99 gives 100 pixels); the caps pace the grabs, else it grabs flat out
+        head = ["ximagesrc", "use-damage=false", "show-pointer=%s" % ("true" if cursor == "embedded" else "false"),
+                "startx=%d" % x, "starty=%d" % y, "endx=%d" % (x + aw - 1), "endy=%d" % (y + ah - 1),
+                "!", "video/x-raw,framerate=%d/1" % fps]
     else:
         raise VideoError("unknown source %r" % source)
     return (["gst-launch-1.0", "-q"] + head + [

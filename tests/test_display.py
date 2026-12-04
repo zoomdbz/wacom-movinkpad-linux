@@ -82,5 +82,17 @@ class Toggle(unittest.TestCase):
         self.assertEqual([c for c in calls if "--off" in c], [("--output", "DP-2", "--off")])
 
 
+class X11Area(unittest.TestCase):
+    def test_primary_by_default_named_on_request(self):
+        areas, primary = display._xrandr_areas(XRANDR)
+        self.assertEqual(areas, {"HDMI-A-4": (0, 224, 2880, 1620), "DP-2": (2880, 0, 1920, 1080)})   # DP-3 is connected but off
+        self.assertEqual(primary, "DP-2")
+        with mock.patch.object(display, "_run", lambda b, a: XRANDR), mock.patch.object(display.shutil, "which", lambda t: "/usr/bin/" + t):
+            self.assertEqual(display.x11_area(), (2880, 0, 1920, 1080))
+            self.assertEqual(display.x11_area("HDMI-A-4"), (0, 224, 2880, 1620))
+            with self.assertRaisesRegex(display.DisplayError, "no screen named DP-3"):
+                display.x11_area("DP-3")
+
+
 if __name__ == "__main__":
     unittest.main()

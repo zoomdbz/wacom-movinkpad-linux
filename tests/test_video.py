@@ -151,5 +151,13 @@ def _nals(data):
     return parts
 
 
+class X11Source(unittest.TestCase):
+    def test_x11_area_becomes_inclusive_corners(self):
+        args = pipeline_args("x11", (2200, 1440), 10000, "x264", fps=60, x11_area=(2880, 0, 1920, 1080), cursor="hidden")
+        head = args[2:args.index("!")]
+        self.assertEqual(head, ["ximagesrc", "use-damage=false", "show-pointer=false", "startx=2880", "starty=0", "endx=4799", "endy=1079"])
+        self.assertIn("video/x-raw,framerate=60/1", args)
+
+
 if __name__ == "__main__":
     unittest.main()

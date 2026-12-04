@@ -60,6 +60,34 @@ def _xrandr(listing):
     return out
 
 
+XRANDR_GEOMETRY = re.compile(r"^(\S+) connected( primary)? (\d+)x(\d+)\+(\d+)\+(\d+)")
+
+
+def _xrandr_areas(listing):
+    """{name: (x, y, w, h)} of the screens in use, and the primary one's name (or None), from `xrandr --query`."""
+    areas, primary = {}, None
+    for line in listing.splitlines():
+        m = XRANDR_GEOMETRY.match(line)
+        if m:
+            w, h, x, y = (int(v) for v in m.group(3, 4, 5, 6))
+            areas[m.group(1)] = (x, y, w, h)
+            primary = primary or (m.group(1) if m.group(2) else None)
+    return areas, primary
+
+
+def x11_area(name=None):
+    """(x, y, w, h) of screen `name` on the X11 desktop; with no name the primary screen, else the first one in use."""
+    if not shutil.which("xrandr"):
+        raise DisplayError("--source x11 needs xrandr to find the screen (x11-xserver-utils, xorg-x11-server-utils or xorg-xrandr)")
+    areas, primary = _xrandr_areas(_run("X11", ["--query"]))
+    if not areas:
+        raise DisplayError("xrandr shows no screen in use")
+    pick_name = name or primary or next(iter(areas))
+    if pick_name not in areas:
+        raise DisplayError("no screen named %s in use; xrandr shows: %s" % (pick_name, ", ".join(areas)))
+    return areas[pick_name]
+
+
 BACKENDS = {   # name: (tool, list args, parser, on args, off args)
     "COSMIC": ("cosmic-randr", ["list"], _cosmic, lambda n: ["enable", n], lambda n: ["disable", n]),
     "KDE": ("kscreen-doctor", ["--json"], _kscreen, lambda n: ["output.%s.enable" % n], lambda n: ["output.%s.disable" % n]),

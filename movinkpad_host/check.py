@@ -20,6 +20,7 @@ PACKAGES = {   # part: (Debian and Ubuntu, Fedora, Arch)
     "openh264": ("gstreamer1.0-plugins-bad", "gstreamer1-plugin-openh264", "gst-plugins-bad"),
     "x264": ("gstreamer1.0-plugins-ugly", "gstreamer1-plugins-ugly", "gst-plugins-ugly"),   # Fedora: from RPM Fusion
     "gobject": ("python3-gi", "python3-gobject-base", "python-gobject"),
+    "good": ("gstreamer1.0-plugins-good", "gstreamer1-plugins-good", "gst-plugins-good"),   # ximagesrc, for --source x11
     "adb": ("adb", "android-tools", "android-tools"),
     "libinput": ("libinput-tools", "libinput-utils", "libinput-tools"),   # Fedora name not verified
 }
@@ -100,7 +101,7 @@ def checks():
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "unknown")
     out.append(("ok" if session == "wayland" else "note",
                 "session: %s, desktop: %s%s" % (session, desktop, "" if session == "wayland" else
-                " (screen capture is tested on Wayland only; on X11 it depends on your portal, see below)"), None))
+                " (X11: send the screen with --source x11)"), None))
     tools = all(shutil.which(t) for t in ("gst-launch-1.0", "gst-inspect-1.0"))
     out.append(("ok" if tools else "fail", "GStreamer command line tools (gst-launch-1.0, gst-inspect-1.0)", None if tools else "gstreamer"))
     if tools:
@@ -117,9 +118,13 @@ def checks():
     except ImportError:
         out.append(("fail", "PyGObject (for the screen share dialog)", "gobject"))
     ok, info = _portal_screencast()
+    x11 = session == "x11"
     out.append(("ok", "desktop portal: ScreenCast version %s" % info, None) if ok else
-               ("fail", "desktop portal: no ScreenCast (%s). Install xdg-desktop-portal and the backend for your desktop: %s"
-                % (info, PORTAL_BACKENDS), None))
+               ("note" if x11 else "fail", "desktop portal: no ScreenCast (%s). %s" % (info, "On X11, use --source x11 instead." if x11 else
+                "Install xdg-desktop-portal and the backend for your desktop: " + PORTAL_BACKENDS), None))
+    if x11 and tools:
+        have = video._element_exists("ximagesrc")
+        out.append(("ok" if have else "fail", "GStreamer element ximagesrc (for --source x11)", None if have else "good"))
     if not os.path.exists("/dev/uinput"):
         out.append(("fail", "/dev/uinput is missing: sudo modprobe uinput", None))
     else:

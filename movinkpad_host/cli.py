@@ -62,7 +62,8 @@ def parse_args(argv):
     ap.add_argument("--usb", action="store_true", help="connect over the USB cable: forwards the tablet's ports with adb (needs USB debugging on the tablet); picked by itself when the tablet is on USB and no --ip is given")
     ap.add_argument("--output", metavar="NAME", help="screen to turn on for the session and off after it, e.g. HDMI-A-1 (COSMIC, KDE, wlroots desktops, X11; not GNOME)")
     ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
-    ap.add_argument("--source", choices=("portal", "test"), default="portal", help="screen to send: your desktop through the portal, or a test pattern")
+    ap.add_argument("--source", choices=("portal", "x11", "test"), default="portal", help="screen to send: your desktop through the portal (Wayland), straight from the X server (X11 sessions), or a test pattern")
+    ap.add_argument("--x11-screen", metavar="NAME", help="with --source x11: the screen to send, e.g. HDMI-1 (default: the primary screen)")
     ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")
     ap.add_argument("--fit", choices=("fill", "letterbox"), default="fill", help="fill: stretch the screen to the tablet edge to edge (default); letterbox: keep its shape, add black bars")
     ap.add_argument("--encoder", choices=("auto",) + video.ENCODER_ORDER, default="auto")
@@ -109,7 +110,7 @@ def open_devices(pen_mapper, touch_mapper, side_buttons):
         raise session.SessionError("/dev/uinput is missing. Load the module: sudo modprobe uinput")
 
 
-async def amain(args, ip, code, source_size, pipewire):
+async def amain(args, ip, code, source_size, pipewire, x11_area=None):
     for sig in (signal.SIGTERM, signal.SIGINT):   # cancel, so the finally below runs (asyncio.run did this for Ctrl+C)
         asyncio.get_running_loop().add_signal_handler(sig, asyncio.current_task().cancel)
     # debug: kill -USR1 <pid> prints where every task waits, to find a stuck shutdown
@@ -117,7 +118,8 @@ async def amain(args, ip, code, source_size, pipewire):
     ports = session.CABLE_PORTS if args.cable_attached or args.usb else session.WIFI_PORTS
     logging.info("source %dx%d, tablet canvas %dx%d", *source_size, *CANVAS)
     fd, node = pipewire if pipewire else (None, None)
-    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder, CANVAS), fd, node, source_size, args.fit, args.fps)
+    pipeline = video.pipeline_args(args.source, CANVAS, args.bitrate, video.find_encoder(args.encoder, CANVAS), fd, node, source_size, args.fit, args.fps,
+                                   x11_area, args.cursor)
     feed = video.VideoFeed(pipeline, pass_fds=[fd] if fd is not None else [])
     # pen positions follow the picture: identical to the tablet when it is stretched, shifted by the bars when letterboxed
     shape = source_size if args.fit == "letterbox" else CANVAS
@@ -166,9 +168,12 @@ def main(argv=None):
         if args.output:
             display.enable(args.output, on_change=lambda: turned_on.append(args.output))
         source_size = parse_size(args.source_size) if args.source_size else None
-        pipewire = None
+        pipewire = x11_area = None
         if args.source == "test":
             source_size = video.TEST_SOURCE_SIZE
+        elif args.source == "x11":
+            x11_area = display.x11_area(args.x11_screen)
+            source_size = x11_area[2:]
         else:
             from . import portal   # imported late: PyGObject is needed only for this source
             print("Choose the screen to share in the dialog that opens.", file=sys.stderr)
@@ -182,7 +187,7 @@ def main(argv=None):
         # not asyncio.run: at exit it waits with no limit for every leftover task, and one stuck task once hung a stop
         loop = asyncio.new_event_loop()
         try:
-            loop.run_until_complete(amain(args, ip, code, source_size, pipewire))
+            loop.run_until_complete(amain(args, ip, code, source_size, pipewire, x11_area))
         finally:
             loop.close()
     except session.Disconnected as e:

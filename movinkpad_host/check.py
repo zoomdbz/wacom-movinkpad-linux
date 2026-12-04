@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from . import video
+from . import display, video
 
 PACKAGES = {   # part: (Debian and Ubuntu, Fedora, Arch)
     "gstreamer": ("gstreamer1.0-tools", "gstreamer1", "gstreamer"),
@@ -134,9 +134,11 @@ def checks():
     else:
         good = lib >= LIBINPUT_PEN_BUTTON
         out.append(("ok" if good else "note", "libinput %d.%d%s" % (*lib, "" if good else ": the top pen button needs 1.26 or newer; everything else works"), None))
-    randr = bool(shutil.which("cosmic-randr"))
-    out.append(("ok" if randr else "note", "--output (turn a screen on for the session): %s" % (
-        "cosmic-randr found" if randr else "COSMIC only for now (cosmic-randr not found)"), None))
+    try:
+        backend = display.pick()
+        out.append(("ok", "--output (turn a screen on for the session): %s with %s" % (backend, display.BACKENDS[backend][0]), None))
+    except display.DisplayError as e:
+        out.append(("note", "--output (turn a screen on for the session): %s" % e, None))
     return out
 
 

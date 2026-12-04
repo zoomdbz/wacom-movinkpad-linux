@@ -55,7 +55,7 @@ Known limits on other setups:
 - Tested on COSMIC only. GNOME, KDE, Sway and Hyprland should work through the same portal; reports welcome.
 - X11 sessions: capture goes through the portal too, which on X11 depends on your portal backend. Not tested.
 - The top pen button needs libinput 1.26 or newer. Ubuntu 24.04 ships 1.25: the pen works, that one button does not.
-- `--output` (turn a screen on for the session) uses `cosmic-randr`, so it works on COSMIC only.
+- `--output` (turn a screen on for the session) uses the desktop's own tool: `cosmic-randr` (COSMIC), `kscreen-doctor` (KDE), `wlr-randr` (Sway, Hyprland and other wlroots desktops) or `xrandr` (X11 sessions). Only COSMIC is tested; the others follow each tool's source code. GNOME has no command line tool for this, so `--output` is not available there.
 
 ## Install
 

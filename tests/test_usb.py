@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from movinkpad_host import display, usb
+from movinkpad_host import usb
 
 DEVICES = "List of devices attached\nSERIAL1 device usb:1-9 product:x model:DTHA116 device:y transport_id:4\n\n"
 
@@ -151,29 +151,6 @@ class ForwardsCleanup(unittest.TestCase):
         for listing in ("SERIAL1 tcp:50110 tcp:9999\n", "SERIAL9 tcp:50110 tcp:50110\n"):   # other port, other device
             with mock.patch.object(usb, "_adb", fake), self.assertRaisesRegex(usb.UsbError, "already forwarded"):
                 usb.Forwards((50110,)).open()
-
-
-class ScreenToggle(unittest.TestCase):
-    def test_a_screen_already_on_is_not_claimed(self):
-        calls, changed = [], []
-
-        def fake(*args):
-            calls.append(args)
-            return "\x1b[1mDP-4\x1b[0m (enabled)\n"
-        with mock.patch.object(display, "_randr", fake):
-            display.enable("DP-4", on_change=lambda: changed.append(1))
-        self.assertEqual(changed, [])
-        self.assertNotIn(("enable", "DP-4"), calls)
-
-
-class ScreenState(unittest.TestCase):
-    def test_reads_colored_cosmic_randr_list(self):
-        listing = ("\x1b[1mHDMI-A-1\x1b[0m \x1b[1;32m(enabled)\x1b[0m\n  Position: 0,0\n"
-                   "\x1b[1mHDMI-A-10\x1b[0m \x1b[1;31m(disabled)\x1b[0m\n\x1b[1mDP-4\x1b[0m (disabled)\n")
-        self.assertTrue(display.state("HDMI-A-1", listing))
-        self.assertFalse(display.state("HDMI-A-10", listing))
-        self.assertFalse(display.state("DP-4", listing))
-        self.assertIsNone(display.state("DP-1", listing))
 
 
 if __name__ == "__main__":

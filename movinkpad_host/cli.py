@@ -60,7 +60,7 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(prog="movinkpad-host", description="Use a Wacom MovinkPad as a pen display (Instant Pen Display mode).")
     ap.add_argument("--ip", help="tablet IP address (asked for if missing)")
     ap.add_argument("--usb", action="store_true", help="connect over the USB cable: forwards the tablet's ports with adb (needs USB debugging on the tablet); picked by itself when the tablet is on USB and no --ip is given")
-    ap.add_argument("--output", metavar="NAME", help="screen to turn on for the session and off after it, e.g. HDMI-A-1 (COSMIC only)")
+    ap.add_argument("--output", metavar="NAME", help="screen to turn on for the session and off after it, e.g. HDMI-A-1 (COSMIC, KDE, wlroots desktops, X11; not GNOME)")
     ap.add_argument("--cable-attached", action="store_true", help="the USB cable is plugged into the tablet (it then listens on a different port pair)")
     ap.add_argument("--source", choices=("portal", "test"), default="portal", help="screen to send: your desktop through the portal, or a test pattern")
     ap.add_argument("--source-size", metavar="WxH", help="size of the shared screen if the portal does not report it")

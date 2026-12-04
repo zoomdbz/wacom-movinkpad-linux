@@ -17,7 +17,8 @@ Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been ch
 | Pen: position, hover, tip | Works on COSMIC after the output mapping below; position is close, small errors remain |
 | Touch | Works on a real tablet: single finger and multi-finger (two-finger canvas rotate in Krita tested) |
 | H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
-| Pen pressure, tilt, eraser, barrel buttons | Written and unit tested; not checked on a desktop yet |
+| Pen pressure | Works on a real tablet (tested December 2026 on COSMIC) |
+| Pen tilt, eraser, barrel buttons | Written and unit tested; not checked on a desktop yet |
 | USB cable link | Port pair known; a full cabled session is not tested |
 | Extended desktop (tablet as a second monitor) | Not built. The tablet mirrors one screen |
 

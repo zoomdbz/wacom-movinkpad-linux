@@ -104,7 +104,7 @@ TOUCH_EVENT (id 101): uint8 contact count, then per contact 8 bytes: int16 state
 
 ## 9. Open questions
 
-- USB path: what the tablet needs to trust a cabled link (KEY_EXCHANGE id 27, payload unknown), and whether a full session works through `adb forward`.
+- USB path: a full session works through `adb forward` without KEY_EXCHANGE (O, December 2026). Still open: what KEY_EXCHANGE (id 27) carries and when the vendor host sends it.
 - How the tablet asks for a key picture after loss, and whether the PC must send STOP_DISPLAY or DISPLAY_CHANGED on a resolution change.
 - Meaning of the int32 in the video packet, of the constant 14, and of the unset fields of the display record.
 - Pairing lifetime and whether it is bound to the PC address.

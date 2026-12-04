@@ -14,7 +14,7 @@ Version 0.1. Tested on one MovinkPad 11 and one COSMIC desktop. What has been ch
 |---|---|
 | Pairing, handshake, keep-alive, video to the tablet | Works against a real tablet over Wi-Fi |
 | Desktop capture through the portal (COSMIC, PipeWire) | Works: the shared screen shows on the tablet |
-| Pen: position, hover, tip | Works on COSMIC after the output mapping below; position is close, small errors remain |
+| Pen: position, hover, tip | Works on COSMIC after the output mapping below; position errors are barely noticeable when the shared screen is the tablet's size (2200 x 1440) |
 | Touch | Works on a real tablet: single finger and multi-finger (two-finger canvas rotate in Krita tested) |
 | H.264 encoding (`nvcudah264enc`, `x264enc`, `openh264enc`) | Tested with real encoder output from all three |
 | Pen pressure | Works on a real tablet (tested December 2026 on COSMIC) |
